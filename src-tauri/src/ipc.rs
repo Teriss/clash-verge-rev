@@ -102,6 +102,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::get_app_proxy_flows,
             cmd::sync_app_proxy,
             cmd::list_running_processes,
+            cmd::toggle_app_proxy_rule_direct,
+            cmd::get_app_proxy_overlay_state,
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .typ::<crate::core::notify::notification::VergeEventPayloads>()

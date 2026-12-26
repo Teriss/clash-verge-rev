@@ -35,6 +35,41 @@ pub enum AppProxyProtocol {
     Both,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum AppProxyOverlayPosition {
+    TopLeft,
+    TopCenter,
+    TopRight,
+    MiddleLeft,
+    MiddleRight,
+    BottomLeft,
+    BottomCenter,
+    #[default]
+    BottomRight,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum AppProxyOverlayVisibility {
+    /// Always show while the target application window is visible.
+    Always,
+    /// Show only when the target application window is active/focused.
+    #[default]
+    ActiveOnly,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
+#[serde(default)]
+pub struct AppProxyOverlaySettings {
+    /// Master switch for the per-application floating traffic & mode HUD.
+    pub enabled: bool,
+    /// Anchor corner/edge relative to the target application window (3x3 grid excluding center).
+    pub position: AppProxyOverlayPosition,
+    /// Show always while visible or only when the target window is active.
+    pub visibility: AppProxyOverlayVisibility,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
 #[serde(default)]
 pub struct AppProxyRule {
@@ -47,6 +82,12 @@ pub struct AppProxyRule {
     /// Target Mihomo proxy node or proxy group name when `mode == AppProxyRuleMode::Node`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_node: Option<String>,
+    /// Remembered proxy mode (`Rules` or `Node`) so quick-toggling Direct <-> Proxy restores it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_proxy_mode: Option<AppProxyRuleMode>,
+    /// Whether to display the floating overlay HUD on this application's window.
+    #[serde(default = "default_true")]
+    pub show_overlay: bool,
     pub protocol: AppProxyProtocol,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_hosts: Option<String>,
@@ -57,6 +98,47 @@ pub struct AppProxyRule {
     pub localhost_via_proxy: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+impl AppProxyRule {
+    /// Toggle between Direct mode and Proxy mode (`Rules` or `Node`), remembering the previous proxy mode.
+    pub(crate) fn toggle_direct_mode(&mut self) -> AppProxyRuleMode {
+        match self.mode {
+            AppProxyRuleMode::Direct => {
+                let has_target_node = self
+                    .target_node
+                    .as_deref()
+                    .map(str::trim)
+                    .is_some_and(|node| !node.is_empty());
+                let restored = match self.last_proxy_mode {
+                    Some(AppProxyRuleMode::Node) if has_target_node => AppProxyRuleMode::Node,
+                    Some(AppProxyRuleMode::Rules) => AppProxyRuleMode::Rules,
+                    _ if has_target_node => AppProxyRuleMode::Node,
+                    _ => AppProxyRuleMode::Rules,
+                };
+                self.mode = restored;
+                restored
+            }
+            AppProxyRuleMode::Rules | AppProxyRuleMode::Node => {
+                self.last_proxy_mode = Some(self.mode);
+                self.mode = AppProxyRuleMode::Direct;
+                AppProxyRuleMode::Direct
+            }
+            AppProxyRuleMode::Block => {
+                let has_target_node = self
+                    .target_node
+                    .as_deref()
+                    .map(str::trim)
+                    .is_some_and(|node| !node.is_empty());
+                let target = match self.last_proxy_mode {
+                    Some(AppProxyRuleMode::Node) if has_target_node => AppProxyRuleMode::Node,
+                    _ => AppProxyRuleMode::Rules,
+                };
+                self.mode = target;
+                target
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
@@ -70,6 +152,8 @@ pub struct AppProxySettings {
     #[serde(default = "default_true")]
     pub send_domain_to_proxy: bool,
     #[serde(default)]
+    pub overlay: AppProxyOverlaySettings,
+    #[serde(default)]
     pub rules: Vec<AppProxyRule>,
 }
 
@@ -79,6 +163,7 @@ impl Default for AppProxySettings {
             enabled: false,
             listener_base_port: DEFAULT_LISTENER_BASE_PORT,
             send_domain_to_proxy: true,
+            overlay: AppProxyOverlaySettings::default(),
             rules: Vec::new(),
         }
     }
@@ -124,5 +209,52 @@ impl AppProxySettings {
             "App Proxy supports at most {MAX_NODE_LISTENERS} distinct pinned nodes simultaneously"
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toggle_direct_mode_preserves_and_restores_pinned_node() {
+        let mut rule = AppProxyRule {
+            id: "r1".to_owned(),
+            process_name: "chrome.exe".to_owned(),
+            enabled: true,
+            mode: AppProxyRuleMode::Node,
+            target_node: Some("HK-01".to_owned()),
+            last_proxy_mode: None,
+            show_overlay: true,
+            protocol: AppProxyProtocol::Both,
+            target_hosts: None,
+            target_ports: None,
+            target_domains: None,
+            localhost_via_proxy: false,
+            note: None,
+        };
+
+        assert_eq!(rule.toggle_direct_mode(), AppProxyRuleMode::Direct);
+        assert_eq!(rule.mode, AppProxyRuleMode::Direct);
+        assert_eq!(rule.last_proxy_mode, Some(AppProxyRuleMode::Node));
+        assert_eq!(rule.target_node.as_deref(), Some("HK-01"));
+
+        assert_eq!(rule.toggle_direct_mode(), AppProxyRuleMode::Node);
+        assert_eq!(rule.mode, AppProxyRuleMode::Node);
+        assert_eq!(rule.target_node.as_deref(), Some("HK-01"));
+    }
+
+    #[test]
+    fn toggle_direct_mode_roundtrips_rules_mode() {
+        let mut rule = AppProxyRule {
+            id: "r2".to_owned(),
+            process_name: "git.exe".to_owned(),
+            enabled: true,
+            mode: AppProxyRuleMode::Rules,
+            ..Default::default()
+        };
+
+        assert_eq!(rule.toggle_direct_mode(), AppProxyRuleMode::Direct);
+        assert_eq!(rule.toggle_direct_mode(), AppProxyRuleMode::Rules);
     }
 }

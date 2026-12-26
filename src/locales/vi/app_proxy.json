@@ -50,6 +50,7 @@
     },
     "table": {
       "enabled": "On",
+      "overlay": "HUD",
       "process": "Process",
       "route": "Route / Target Node",
       "protocol": "Protocol",
@@ -79,7 +80,31 @@
       "targetPorts": "Target Ports (e.g. 80,443,8000-9000; empty = all)",
       "targetDomains": "Target Domains (e.g. *.github.com,openai.com; empty = all)",
       "localhostViaProxy": "Also proxy traffic to localhost (127.0.0.1 / ::1)",
+      "showOverlay": "Show floating traffic overlay on this app's window",
       "note": "Note (optional)"
+    },
+    "overlay": {
+      "title": "Floating App Overlay",
+      "subtitle": "Display a translucent real-time traffic HUD on proxied app windows with a quick Direct / Proxy toggle",
+      "visibilityLabel": "Visibility Mode",
+      "visibilityActiveOnly": "When Window Is Active",
+      "visibilityAlways": "Always Show (Follow Window)",
+      "positionLabel": "Anchor Position (3x3 Grid, Excluding Center)",
+      "centerWindow": "App Window",
+      "positions": {
+        "topLeft": "Top Left",
+        "topCenter": "Top Center",
+        "topRight": "Top Right",
+        "middleLeft": "Mid Left",
+        "middleRight": "Mid Right",
+        "bottomLeft": "Bot Left",
+        "bottomCenter": "Bot Center",
+        "bottomRight": "Bot Right"
+      },
+      "appsLabel": "Applications Showing Overlay",
+      "selectAll": "Select All",
+      "selectNone": "Clear All",
+      "emptyApps": "Add app rules below first, then select which apps should display the floating overlay."
     },
     "picker": {
       "title": "Select a Running Process",

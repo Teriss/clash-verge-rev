@@ -28,6 +28,7 @@ export interface TranslationResources {
           processName: string
           protocol: string
           routeMode: string
+          showOverlay: string
           targetDomains: string
           targetHosts: string
           targetNode: string
@@ -53,6 +54,29 @@ export interface TranslationResources {
           direct: string
           node: string
           rules: string
+        }
+        overlay: {
+          appsLabel: string
+          centerWindow: string
+          emptyApps: string
+          positionLabel: string
+          positions: {
+            bottomCenter: string
+            bottomLeft: string
+            bottomRight: string
+            middleLeft: string
+            middleRight: string
+            topCenter: string
+            topLeft: string
+            topRight: string
+          }
+          selectAll: string
+          selectNone: string
+          subtitle: string
+          title: string
+          visibilityActiveOnly: string
+          visibilityAlways: string
+          visibilityLabel: string
         }
         picker: {
           add: string
@@ -95,6 +119,7 @@ export interface TranslationResources {
           enabled: string
           fallbackWarning: string
           filters: string
+          overlay: string
           pinnedPortLabel: string
           port: string
           process: string

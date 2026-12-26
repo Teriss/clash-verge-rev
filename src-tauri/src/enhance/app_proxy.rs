@@ -193,6 +193,8 @@ mod tests {
             enabled: true,
             mode,
             target_node: target_node.map(str::to_owned),
+            last_proxy_mode: None,
+            show_overlay: true,
             protocol: AppProxyProtocol::Both,
             target_hosts: None,
             target_ports: None,
@@ -221,6 +223,7 @@ listeners:
             enabled: true,
             listener_base_port: 17890,
             send_domain_to_proxy: true,
+            overlay: Default::default(),
             rules: vec![
                 make_rule("1", "app1.exe", AppProxyRuleMode::Node, Some("HK-01")),
                 make_rule("2", "app2.exe", AppProxyRuleMode::Node, Some("HK-01")),
@@ -265,6 +268,7 @@ proxies:
             enabled: true,
             listener_base_port: 18000,
             send_domain_to_proxy: true,
+            overlay: Default::default(),
             rules: vec![make_rule("1", "app.exe", AppProxyRuleMode::Node, Some("Removed-Node"))],
         };
 

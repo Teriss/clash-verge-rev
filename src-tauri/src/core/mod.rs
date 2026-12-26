@@ -1,4 +1,5 @@
 pub mod app_proxy;
+pub mod app_proxy_overlay;
 pub mod auto_backup;
 pub mod autostart;
 pub mod backup;

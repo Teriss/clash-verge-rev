@@ -1,0 +1,6 @@
+{
+  "identifier": "app-proxy-overlay",
+  "description": "Minimal permissions for App Proxy floating overlay HUD windows",
+  "windows": ["app-proxy-overlay-*"],
+  "permissions": ["core:default"]
+}

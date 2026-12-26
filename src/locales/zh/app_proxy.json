@@ -50,6 +50,7 @@
     },
     "table": {
       "enabled": "启用",
+      "overlay": "悬浮窗",
       "process": "应用进程",
       "route": "路由方式 / 目标节点",
       "protocol": "协议",
@@ -79,7 +80,31 @@
       "targetPorts": "目标端口（如 80,443,8000-9000，留空匹配全部）",
       "targetDomains": "目标域名（如 *.github.com,openai.com，留空匹配全部）",
       "localhostViaProxy": "同时代理发往本机 (localhost / 127.0.0.1) 的连接",
+      "showOverlay": "在该应用窗口显示流量悬浮窗",
       "note": "备注（可选）"
+    },
+    "overlay": {
+      "title": "应用悬浮窗",
+      "subtitle": "在被代理的应用窗口上显示实时流量与路由状态，并可一键切换直连 / 代理",
+      "visibilityLabel": "显示方式",
+      "visibilityActiveOnly": "窗口激活时显示",
+      "visibilityAlways": "常显（跟随应用窗口）",
+      "positionLabel": "悬浮窗位置（九宫格，不含居中）",
+      "centerWindow": "应用窗口",
+      "positions": {
+        "topLeft": "左上",
+        "topCenter": "上中",
+        "topRight": "右上",
+        "middleLeft": "左中",
+        "middleRight": "右中",
+        "bottomLeft": "左下",
+        "bottomCenter": "下中",
+        "bottomRight": "右下"
+      },
+      "appsLabel": "显示悬浮窗的应用",
+      "selectAll": "全选",
+      "selectNone": "全不选",
+      "emptyApps": "请先在下方添加应用规则，即可在此勾选需要显示悬浮窗的应用。"
     },
     "picker": {
       "title": "选择正在运行的进程",

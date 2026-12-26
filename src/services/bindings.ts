@@ -200,6 +200,15 @@ export const commands = {
     __TAURI_INVOKE<AppProxyStatusView_Serialize>('sync_app_proxy'),
   listRunningProcesses: () =>
     __TAURI_INVOKE<RunningProcessInfo_Serialize[]>('list_running_processes'),
+  toggleAppProxyRuleDirect: (ruleId: string) =>
+    __TAURI_INVOKE<AppProxyRuleMode>('toggle_app_proxy_rule_direct', {
+      ruleId,
+    }),
+  getAppProxyOverlayState: (label: string) =>
+    __TAURI_INVOKE<AppProxyOverlayStateView_Serialize | null>(
+      'get_app_proxy_overlay_state',
+      { label },
+    ),
 }
 
 /* Types */
@@ -225,6 +234,76 @@ export type AppProxyNodeBinding = {
   fallback_to_rules: boolean
 }
 
+export type AppProxyOverlayPosition =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'middle-left'
+  | 'middle-right'
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right'
+
+export type AppProxyOverlaySettings =
+  | AppProxyOverlaySettings_Serialize
+  | AppProxyOverlaySettings_Deserialize
+
+export type AppProxyOverlaySettings_Deserialize = {
+  /**  Master switch for the per-application floating traffic & mode HUD. */
+  enabled?: boolean
+  /**  Anchor corner/edge relative to the target application window (3x3 grid excluding center). */
+  position?: AppProxyOverlayPosition
+  /**  Show always while visible or only when the target window is active. */
+  visibility?: AppProxyOverlayVisibility
+}
+
+export type AppProxyOverlaySettings_Serialize = {
+  /**  Master switch for the per-application floating traffic & mode HUD. */
+  enabled: boolean
+  /**  Anchor corner/edge relative to the target application window (3x3 grid excluding center). */
+  position: AppProxyOverlayPosition
+  /**  Show always while visible or only when the target window is active. */
+  visibility: AppProxyOverlayVisibility
+}
+
+export type AppProxyOverlayStateView =
+  | AppProxyOverlayStateView_Serialize
+  | AppProxyOverlayStateView_Deserialize
+
+export type AppProxyOverlayStateView_Deserialize = {
+  rule_id: string
+  process_name: string
+  mode: AppProxyRuleMode
+  target_node?: string | null
+  up_bps: number | null
+  down_bps: number | null
+  total_sent: number | null
+  total_received: number | null
+  active_connections: number
+  theme: string
+  locale: string
+}
+
+export type AppProxyOverlayStateView_Serialize = {
+  rule_id: string
+  process_name: string
+  mode: AppProxyRuleMode
+  target_node: string | null
+  up_bps: number | null
+  down_bps: number | null
+  total_sent: number | null
+  total_received: number | null
+  active_connections: number
+  theme: string
+  locale: string
+}
+
+export type AppProxyOverlayVisibility =
+  /**  Always show while the target application window is visible. */
+  | 'always'
+  /**  Show only when the target application window is active/focused. */
+  | 'active-only'
+
 export type AppProxyProtocol = 'tcp' | 'udp' | 'both'
 
 export type AppProxyRule = AppProxyRule_Serialize | AppProxyRule_Deserialize
@@ -247,6 +326,10 @@ export type AppProxyRule_Deserialize = {
   mode?: AppProxyRuleMode
   /**  Target Mihomo proxy node or proxy group name when `mode == AppProxyRuleMode::Node`. */
   target_node?: string | null
+  /**  Remembered proxy mode (`Rules` or `Node`) so quick-toggling Direct <-> Proxy restores it. */
+  last_proxy_mode?: AppProxyRuleMode | null
+  /**  Whether to display the floating overlay HUD on this application's window. */
+  show_overlay?: boolean
   protocol?: AppProxyProtocol
   target_hosts?: string | null
   target_ports?: string | null
@@ -263,6 +346,10 @@ export type AppProxyRule_Serialize = {
   mode: AppProxyRuleMode
   /**  Target Mihomo proxy node or proxy group name when `mode == AppProxyRuleMode::Node`. */
   target_node?: string
+  /**  Remembered proxy mode (`Rules` or `Node`) so quick-toggling Direct <-> Proxy restores it. */
+  last_proxy_mode?: AppProxyRuleMode
+  /**  Whether to display the floating overlay HUD on this application's window. */
+  show_overlay: boolean
   protocol: AppProxyProtocol
   target_hosts?: string
   target_ports?: string
@@ -281,6 +368,7 @@ export type AppProxySettings_Deserialize = {
   listener_base_port?: number
   /**  Forward DNS-snooped hostnames to Clash (SOCKS5h) so Clash domain rules & Fake-IP apply. */
   send_domain_to_proxy?: boolean
+  overlay?: AppProxyOverlaySettings_Deserialize
   rules?: AppProxyRule_Deserialize[]
 }
 
@@ -290,6 +378,7 @@ export type AppProxySettings_Serialize = {
   listener_base_port: number
   /**  Forward DNS-snooped hostnames to Clash (SOCKS5h) so Clash domain rules & Fake-IP apply. */
   send_domain_to_proxy: boolean
+  overlay: AppProxyOverlaySettings_Serialize
   rules: AppProxyRule_Serialize[]
 }
 

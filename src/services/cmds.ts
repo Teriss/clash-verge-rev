@@ -31,6 +31,10 @@ export type {
   UnlockItem,
   AppProxyFlowView,
   AppProxyNodeBinding,
+  AppProxyOverlayPosition,
+  AppProxyOverlaySettings_Serialize as AppProxyOverlaySettings,
+  AppProxyOverlayStateView_Serialize as AppProxyOverlayStateView,
+  AppProxyOverlayVisibility,
   AppProxyProtocol,
   AppProxyRule_Serialize as AppProxyRule,
   AppProxyRuleMode,
@@ -534,4 +538,12 @@ export async function syncAppProxy() {
 
 export async function listRunningProcesses() {
   return commands.listRunningProcesses()
+}
+
+export async function toggleAppProxyRuleDirect(ruleId: string) {
+  return commands.toggleAppProxyRuleDirect(ruleId)
+}
+
+export async function getAppProxyOverlayState(label: string) {
+  return commands.getAppProxyOverlayState(label)
 }

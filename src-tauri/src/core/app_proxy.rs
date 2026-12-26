@@ -236,12 +236,14 @@ pub(crate) async fn sync_strict() -> Result<AppProxyStatusView> {
 
     if !settings.enabled {
         let status = stop_app_proxy_by_service().await?;
+        crate::core::app_proxy_overlay::notify_refresh();
         return Ok(status_view_from(Some(status), None).await);
     }
 
     settings.validate()?;
     let request = build_sync_request(&settings).await;
     let status = sync_app_proxy_by_service(&request).await?;
+    crate::core::app_proxy_overlay::notify_refresh();
     Ok(status_view_from(Some(status), None).await)
 }
 
@@ -299,6 +301,21 @@ pub(crate) async fn flows() -> Result<Vec<AppProxyFlowView>> {
     }
     let items = get_app_proxy_flows_by_service().await?;
     Ok(items.into_iter().map(AppProxyFlowView::from).collect())
+}
+
+pub(crate) async fn toggle_rule_direct_mode(rule_id: &str) -> Result<AppProxyRuleMode> {
+    let mut settings = Config::verge().await.latest_arc().app_proxy.clone().unwrap_or_default();
+    let Some(rule) = settings.rules.iter_mut().find(|r| r.id == rule_id) else {
+        bail!("App Proxy rule '{rule_id}' not found");
+    };
+    let next_mode = rule.toggle_direct_mode();
+    let patch = crate::config::IVerge {
+        app_proxy: Some(settings),
+        ..Default::default()
+    };
+    crate::feat::patch_verge(&patch, false).await?;
+    crate::core::app_proxy_overlay::notify_refresh();
+    Ok(next_mode)
 }
 
 #[cfg(target_os = "windows")]

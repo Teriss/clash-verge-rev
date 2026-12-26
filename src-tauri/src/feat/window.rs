@@ -170,6 +170,7 @@ pub(crate) async fn run_exit_cleanup_flow(stop_failed_notice: NoticeStatus) -> C
 
 pub async fn quit() {
     logging!(debug, Type::System, "启动退出流程");
+    crate::core::app_proxy_overlay::shutdown();
     let cleanup_result = run_exit_cleanup_flow(NoticeStatus::AppQuitCoreStopFailed).await;
 
     utils::server::shutdown_embedded_server();

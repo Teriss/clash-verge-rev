@@ -6,6 +6,7 @@ import BuildRoundedIcon from '@mui/icons-material/BuildRounded'
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined'
+import PictureInPictureAltRoundedIcon from '@mui/icons-material/PictureInPictureAltRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import SyncRoundedIcon from '@mui/icons-material/SyncRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
@@ -45,6 +46,8 @@ import {
   TableRow,
   Tabs,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material'
@@ -60,6 +63,9 @@ import { useProxiesData } from '@/providers/app-data-context'
 import {
   type AppProxyFlowView,
   type AppProxyNodeBinding,
+  type AppProxyOverlayPosition,
+  type AppProxyOverlaySettings,
+  type AppProxyOverlayVisibility,
   type AppProxyProtocol,
   type AppProxyRule,
   type AppProxyRuleMode,
@@ -77,6 +83,60 @@ import parseTraffic from '@/utils/parse-traffic'
 
 const DEFAULT_BASE_PORT = 17890
 
+const DEFAULT_OVERLAY_SETTINGS: AppProxyOverlaySettings = {
+  enabled: false,
+  position: 'bottom-right',
+  visibility: 'active-only',
+}
+
+type OverlayGridCell =
+  | { kind: 'position'; value: AppProxyOverlayPosition; labelKey: string }
+  | { kind: 'center' }
+
+const OVERLAY_GRID_CELLS: readonly OverlayGridCell[] = [
+  {
+    kind: 'position',
+    value: 'top-left',
+    labelKey: 'app_proxy.page.overlay.positions.topLeft',
+  },
+  {
+    kind: 'position',
+    value: 'top-center',
+    labelKey: 'app_proxy.page.overlay.positions.topCenter',
+  },
+  {
+    kind: 'position',
+    value: 'top-right',
+    labelKey: 'app_proxy.page.overlay.positions.topRight',
+  },
+  {
+    kind: 'position',
+    value: 'middle-left',
+    labelKey: 'app_proxy.page.overlay.positions.middleLeft',
+  },
+  { kind: 'center' },
+  {
+    kind: 'position',
+    value: 'middle-right',
+    labelKey: 'app_proxy.page.overlay.positions.middleRight',
+  },
+  {
+    kind: 'position',
+    value: 'bottom-left',
+    labelKey: 'app_proxy.page.overlay.positions.bottomLeft',
+  },
+  {
+    kind: 'position',
+    value: 'bottom-center',
+    labelKey: 'app_proxy.page.overlay.positions.bottomCenter',
+  },
+  {
+    kind: 'position',
+    value: 'bottom-right',
+    labelKey: 'app_proxy.page.overlay.positions.bottomRight',
+  },
+]
+
 interface NodeOption {
   name: string
   category: 'group' | 'node' | 'builtin'
@@ -89,12 +149,19 @@ const normalizeSettings = (
   enabled: raw?.enabled ?? false,
   listener_base_port: raw?.listener_base_port ?? DEFAULT_BASE_PORT,
   send_domain_to_proxy: raw?.send_domain_to_proxy ?? true,
+  overlay: {
+    enabled: raw?.overlay?.enabled ?? DEFAULT_OVERLAY_SETTINGS.enabled,
+    position: raw?.overlay?.position ?? DEFAULT_OVERLAY_SETTINGS.position,
+    visibility: raw?.overlay?.visibility ?? DEFAULT_OVERLAY_SETTINGS.visibility,
+  },
   rules: (raw?.rules ?? []).map((rule) => ({
     id: rule.id || nanoid(8),
     process_name: rule.process_name ?? '',
     enabled: rule.enabled ?? true,
     mode: rule.mode ?? 'rules',
     target_node: rule.target_node ?? undefined,
+    last_proxy_mode: rule.last_proxy_mode ?? undefined,
+    show_overlay: rule.show_overlay ?? true,
     protocol: rule.protocol ?? 'both',
     target_hosts: rule.target_hosts ?? undefined,
     target_ports: rule.target_ports ?? undefined,
@@ -110,6 +177,8 @@ const createEmptyRule = (processName = ''): AppProxyRule => ({
   enabled: true,
   mode: 'rules',
   target_node: undefined,
+  last_proxy_mode: undefined,
+  show_overlay: true,
   protocol: 'both',
   target_hosts: undefined,
   target_ports: undefined,
@@ -275,6 +344,37 @@ const AppProxyPage = () => {
 
   const handleToggleSendDomain = async (sendDomain: boolean) => {
     await saveSettings({ ...settings, send_domain_to_proxy: sendDomain })
+  }
+
+  const handleUpdateOverlay = async (
+    patch: Partial<AppProxyOverlaySettings>,
+    notify = false,
+  ) => {
+    await saveSettings(
+      {
+        ...settings,
+        overlay: { ...settings.overlay, ...patch },
+      },
+      notify,
+    )
+  }
+
+  const handleToggleRuleOverlay = async (
+    ruleId: string,
+    showOverlay: boolean,
+  ) => {
+    const nextRules = settings.rules.map((r) =>
+      r.id === ruleId ? { ...r, show_overlay: showOverlay } : r,
+    )
+    await saveSettings({ ...settings, rules: nextRules }, false)
+  }
+
+  const handleSetAllRulesOverlay = async (showOverlay: boolean) => {
+    const nextRules = settings.rules.map((r) => ({
+      ...r,
+      show_overlay: showOverlay,
+    }))
+    await saveSettings({ ...settings, rules: nextRules }, false)
   }
 
   const handleSaveBasePort = async () => {
@@ -848,6 +948,216 @@ const AppProxyPage = () => {
         </Card>
 
         <Card variant="outlined">
+          <CardContent
+            sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+          >
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1.5}
+              sx={{
+                justifyContent: 'space-between',
+                alignItems: { xs: 'flex-start', sm: 'center' },
+              }}
+            >
+              <Stack
+                direction="row"
+                spacing={1.25}
+                sx={{ alignItems: 'center' }}
+              >
+                <PictureInPictureAltRoundedIcon color="primary" />
+                <Box>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                    {t('app_proxy.page.overlay.title')}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {t('app_proxy.page.overlay.subtitle')}
+                  </Typography>
+                </Box>
+              </Stack>
+
+              <Switch
+                checked={settings.overlay.enabled}
+                disabled={busy}
+                onChange={(_, checked) =>
+                  void handleUpdateOverlay({ enabled: checked }, true)
+                }
+              />
+            </Stack>
+
+            <Collapse in={settings.overlay.enabled}>
+              <Divider sx={{ mb: 2 }} />
+              <Stack
+                direction={{ xs: 'column', md: 'row' }}
+                spacing={3}
+                sx={{ justifyContent: 'space-between' }}
+              >
+                <Stack spacing={2} sx={{ flex: 1, minWidth: 0 }}>
+                  <Box>
+                    <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+                      {t('app_proxy.page.overlay.visibilityLabel')}
+                    </Typography>
+                    <ToggleButtonGroup
+                      exclusive
+                      size="small"
+                      color="primary"
+                      value={settings.overlay.visibility}
+                      disabled={busy}
+                      onChange={(
+                        _,
+                        value: AppProxyOverlayVisibility | null,
+                      ) => {
+                        if (value) {
+                          void handleUpdateOverlay({ visibility: value })
+                        }
+                      }}
+                    >
+                      <ToggleButton value="active-only">
+                        {t('app_proxy.page.overlay.visibilityActiveOnly')}
+                      </ToggleButton>
+                      <ToggleButton value="always">
+                        {t('app_proxy.page.overlay.visibilityAlways')}
+                      </ToggleButton>
+                    </ToggleButtonGroup>
+                  </Box>
+
+                  <Box>
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        mb: 1,
+                      }}
+                    >
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                        {t('app_proxy.page.overlay.appsLabel')}
+                      </Typography>
+                      {settings.rules.length > 0 && (
+                        <Stack direction="row" spacing={0.5}>
+                          <Button
+                            size="small"
+                            disabled={busy}
+                            onClick={() => void handleSetAllRulesOverlay(true)}
+                          >
+                            {t('app_proxy.page.overlay.selectAll')}
+                          </Button>
+                          <Button
+                            size="small"
+                            disabled={busy}
+                            onClick={() => void handleSetAllRulesOverlay(false)}
+                          >
+                            {t('app_proxy.page.overlay.selectNone')}
+                          </Button>
+                        </Stack>
+                      )}
+                    </Stack>
+
+                    {settings.rules.length === 0 ? (
+                      <Typography variant="caption" color="text.secondary">
+                        {t('app_proxy.page.overlay.emptyApps')}
+                      </Typography>
+                    ) : (
+                      <Stack
+                        direction="row"
+                        spacing={0.75}
+                        useFlexGap
+                        sx={{ flexWrap: 'wrap' }}
+                      >
+                        {settings.rules.map((rule) => (
+                          <Chip
+                            key={rule.id}
+                            size="small"
+                            clickable
+                            disabled={busy || !rule.enabled}
+                            color={rule.show_overlay ? 'primary' : 'default'}
+                            variant={rule.show_overlay ? 'filled' : 'outlined'}
+                            label={rule.process_name}
+                            onClick={() =>
+                              void handleToggleRuleOverlay(
+                                rule.id,
+                                !rule.show_overlay,
+                              )
+                            }
+                          />
+                        ))}
+                      </Stack>
+                    )}
+                  </Box>
+                </Stack>
+
+                <Box sx={{ flexShrink: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+                    {t('app_proxy.page.overlay.positionLabel')}
+                  </Typography>
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, 74px)',
+                      gridTemplateRows: 'repeat(3, 36px)',
+                      gap: 0.75,
+                      p: 1,
+                      borderRadius: 2,
+                      border: 1,
+                      borderColor: 'divider',
+                      bgcolor: 'action.hover',
+                    }}
+                  >
+                    {OVERLAY_GRID_CELLS.map((cell) => {
+                      if (cell.kind === 'center') {
+                        return (
+                          <Box
+                            key="center"
+                            sx={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              borderRadius: 1.25,
+                              border: '1px dashed',
+                              borderColor: 'divider',
+                              color: 'text.disabled',
+                              fontSize: 11,
+                              userSelect: 'none',
+                            }}
+                          >
+                            {t('app_proxy.page.overlay.centerWindow')}
+                          </Box>
+                        )
+                      }
+                      const selected = settings.overlay.position === cell.value
+                      return (
+                        <Button
+                          key={cell.value}
+                          size="small"
+                          disabled={busy}
+                          variant={selected ? 'contained' : 'outlined'}
+                          color={selected ? 'primary' : 'inherit'}
+                          sx={{
+                            minWidth: 0,
+                            px: 0.5,
+                            fontSize: 12,
+                            borderRadius: 1.25,
+                            borderColor: selected ? 'primary.main' : 'divider',
+                            bgcolor: selected
+                              ? 'primary.main'
+                              : 'background.paper',
+                          }}
+                          onClick={() =>
+                            void handleUpdateOverlay({ position: cell.value })
+                          }
+                        >
+                          {t(cell.labelKey as never)}
+                        </Button>
+                      )
+                    })}
+                  </Box>
+                </Box>
+              </Stack>
+            </Collapse>
+          </CardContent>
+        </Card>
+
+        <Card variant="outlined">
           <Box
             sx={{
               borderBottom: 1,
@@ -893,6 +1203,9 @@ const AppProxyPage = () => {
                     <TableCell width={64}>
                       {t('app_proxy.page.table.enabled')}
                     </TableCell>
+                    <TableCell width={72}>
+                      {t('app_proxy.page.table.overlay')}
+                    </TableCell>
                     <TableCell>{t('app_proxy.page.table.process')}</TableCell>
                     <TableCell>{t('app_proxy.page.table.route')}</TableCell>
                     <TableCell width={110}>
@@ -910,7 +1223,7 @@ const AppProxyPage = () => {
                 <TableBody>
                   {settings.rules.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} align="center" sx={{ py: 5 }}>
+                      <TableCell colSpan={8} align="center" sx={{ py: 5 }}>
                         <Typography variant="body2" color="text.secondary">
                           {t('app_proxy.page.table.emptyRules')}
                         </Typography>
@@ -926,6 +1239,16 @@ const AppProxyPage = () => {
                             disabled={busy}
                             onChange={(_, checked) =>
                               void handleToggleRuleEnabled(rule.id, checked)
+                            }
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Switch
+                            size="small"
+                            checked={rule.show_overlay}
+                            disabled={busy || !rule.enabled}
+                            onChange={(_, checked) =>
+                              void handleToggleRuleOverlay(rule.id, checked)
                             }
                           />
                         </TableCell>
@@ -1226,6 +1549,26 @@ const AppProxyPage = () => {
               </MenuItem>
             </Select>
           </FormControl>
+
+          <FormControlLabel
+            control={
+              <Checkbox
+                size="small"
+                checked={draftRule.show_overlay}
+                onChange={(_, checked) =>
+                  setDraftRule((prev) => ({
+                    ...prev,
+                    show_overlay: checked,
+                  }))
+                }
+              />
+            }
+            label={
+              <Typography variant="body2">
+                {t('app_proxy.page.dialog.showOverlay')}
+              </Typography>
+            }
+          />
 
           <TextField
             size="small"

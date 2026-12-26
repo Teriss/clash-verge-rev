@@ -92,6 +92,7 @@ async fn resolve_setup() {
 
     Handle::refresh_clash();
     refresh_tray_menu().await;
+    crate::core::app_proxy_overlay::start();
     resolve_done();
 }
 
