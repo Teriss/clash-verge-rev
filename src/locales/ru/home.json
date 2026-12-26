@@ -33,11 +33,16 @@
         "systemProxyDisabled": "Системный прокси отключён — большинству пользователей рекомендуется его включить",
         "tunModeServiceRequired": "Режим TUN требует установленной службы Clash Verge",
         "tunModeEnabled": "Режим TUN включён — приложения используют виртуальный сетевой интерфейс",
-        "tunModeDisabled": "Режим TUN отключён"
+        "tunModeDisabled": "Режим TUN отключён",
+        "appProxyEnabled": "App Proxy Enabled ({{count}} active rules)",
+        "appProxyDisabled": "App Proxy Disabled"
       },
       "tooltips": {
         "systemProxy": "Разрешает изменение системных настроек прокси. Если не удаётся, настройте прокси вручную",
-        "tunMode": "Режим TUN перехватывает трафик всех приложений и подходит для программ, не работающих через системный прокси"
+        "tunMode": "Режим TUN перехватывает трафик всех приложений и подходит для программ, не работающих через системный прокси",
+        "appProxy": "Transparently proxy selected applications without System Proxy or TUN",
+        "manageAppProxy": "Open App Proxy rules & settings",
+        "toggleAppOverlay": "Toggle floating app overlay"
       }
     },
     "clashInfo": {

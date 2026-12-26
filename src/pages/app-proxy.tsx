@@ -8,7 +8,6 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined'
 import PictureInPictureAltRoundedIcon from '@mui/icons-material/PictureInPictureAltRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
-import SyncRoundedIcon from '@mui/icons-material/SyncRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import {
   Alert,
@@ -35,6 +34,7 @@ import {
   ListItemText,
   MenuItem,
   Select,
+  Slider,
   Stack,
   Switch,
   Tab,
@@ -76,7 +76,6 @@ import {
   getAppProxyStatus,
   listRunningProcesses,
   reinstallService,
-  syncAppProxy,
 } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import parseTraffic from '@/utils/parse-traffic'
@@ -84,11 +83,23 @@ import parseTraffic from '@/utils/parse-traffic'
 const DEFAULT_BASE_PORT = 17890
 const DEFAULT_RELAY_TCP_PORT = 34020
 const DEFAULT_RELAY_UDP_PORT = 34021
+const DEFAULT_OVERLAY_BG_COLOR = '#ffffff'
+const DEFAULT_OVERLAY_OPACITY = 78
+
+const OVERLAY_COLOR_PRESETS = [
+  { color: '#ffffff', label: 'White' },
+  { color: '#f1f5f9', label: 'Frost' },
+  { color: '#e0f2fe', label: 'Sky' },
+  { color: '#dcfce7', label: 'Mint' },
+  { color: '#181c28', label: 'Dark' },
+] as const
 
 const DEFAULT_OVERLAY_SETTINGS: AppProxyOverlaySettings = {
   enabled: false,
   position: 'bottom-right',
   visibility: 'active-only',
+  background_color: DEFAULT_OVERLAY_BG_COLOR,
+  opacity: DEFAULT_OVERLAY_OPACITY,
 }
 
 type OverlayGridCell =
@@ -157,6 +168,9 @@ const normalizeSettings = (
     enabled: raw?.overlay?.enabled ?? DEFAULT_OVERLAY_SETTINGS.enabled,
     position: raw?.overlay?.position ?? DEFAULT_OVERLAY_SETTINGS.position,
     visibility: raw?.overlay?.visibility ?? DEFAULT_OVERLAY_SETTINGS.visibility,
+    background_color:
+      raw?.overlay?.background_color || DEFAULT_OVERLAY_BG_COLOR,
+    opacity: raw?.overlay?.opacity ?? DEFAULT_OVERLAY_OPACITY,
   },
   rules: (raw?.rules ?? []).map((rule) => ({
     id: rule.id || nanoid(8),
@@ -217,15 +231,19 @@ const AppProxyPage = () => {
   const { proxyView } = useProxiesData(true)
   const pageVisible = useVisibility()
 
-  const settings = useMemo(
+  const baseSettings = useMemo(
     () => normalizeSettings(verge?.app_proxy),
     [verge?.app_proxy],
   )
+  const [optimisticSettings, setOptimisticSettings] =
+    useState<AppProxySettings | null>(null)
+  const settings = optimisticSettings ?? baseSettings
 
   const [activeTab, setActiveTab] = useState<'rules' | 'flows'>('rules')
   const [status, setStatus] = useState<AppProxyStatusView | null>(null)
   const [flows, setFlows] = useState<AppProxyFlowView[]>([])
-  const [busy, setBusy] = useState(false)
+  const [reinstalling, setReinstalling] = useState(false)
+  const [opacityDraft, setOpacityDraft] = useState<number | null>(null)
   const [basePortDraft, setBasePortDraft] = useState<string | null>(null)
   const [relayTcpPortDraft, setRelayTcpPortDraft] = useState<string | null>(
     null,
@@ -236,6 +254,7 @@ const AppProxyPage = () => {
   const basePortInput = basePortDraft ?? String(settings.listener_base_port)
   const relayTcpPortInput = relayTcpPortDraft ?? String(settings.relay_tcp_port)
   const relayUdpPortInput = relayUdpPortDraft ?? String(settings.relay_udp_port)
+  const opacityValue = opacityDraft ?? settings.overlay.opacity
 
   const [ruleDialogOpen, setRuleDialogOpen] = useState(false)
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
@@ -332,42 +351,55 @@ const AppProxyPage = () => {
   }, [status?.bindings])
 
   const saveSettings = useCallback(
-    async (next: AppProxySettings, notify = true) => {
-      setBusy(true)
+    async (
+      next: AppProxySettings,
+      options: { notify?: boolean; refreshServiceStatus?: boolean } = {},
+    ) => {
+      const { notify = false, refreshServiceStatus = true } = options
+      setOptimisticSettings(next)
       try {
         await patchVerge({ app_proxy: next })
-        await refreshStatus()
+        if (refreshServiceStatus) {
+          await refreshStatus()
+        }
         if (notify) {
           showNotice.success(t('app_proxy.page.feedback.saved'))
         }
       } catch (error) {
         showNotice.error(error)
-        await refreshStatus()
+        if (refreshServiceStatus) {
+          await refreshStatus()
+        }
       } finally {
-        setBusy(false)
+        setOptimisticSettings(null)
       }
     },
     [patchVerge, refreshStatus, t],
   )
 
   const handleToggleMaster = async (enabled: boolean) => {
-    await saveSettings({ ...settings, enabled })
+    await saveSettings(
+      { ...settings, enabled },
+      { notify: false, refreshServiceStatus: true },
+    )
   }
 
   const handleToggleSendDomain = async (sendDomain: boolean) => {
-    await saveSettings({ ...settings, send_domain_to_proxy: sendDomain })
+    await saveSettings(
+      { ...settings, send_domain_to_proxy: sendDomain },
+      { notify: false, refreshServiceStatus: true },
+    )
   }
 
   const handleUpdateOverlay = async (
     patch: Partial<AppProxyOverlaySettings>,
-    notify = false,
   ) => {
     await saveSettings(
       {
         ...settings,
         overlay: { ...settings.overlay, ...patch },
       },
-      notify,
+      { notify: false, refreshServiceStatus: false },
     )
   }
 
@@ -378,7 +410,10 @@ const AppProxyPage = () => {
     const nextRules = settings.rules.map((r) =>
       r.id === ruleId ? { ...r, show_overlay: showOverlay } : r,
     )
-    await saveSettings({ ...settings, rules: nextRules }, false)
+    await saveSettings(
+      { ...settings, rules: nextRules },
+      { notify: false, refreshServiceStatus: false },
+    )
   }
 
   const handleSetAllRulesOverlay = async (showOverlay: boolean) => {
@@ -386,7 +421,10 @@ const AppProxyPage = () => {
       ...r,
       show_overlay: showOverlay,
     }))
-    await saveSettings({ ...settings, rules: nextRules }, false)
+    await saveSettings(
+      { ...settings, rules: nextRules },
+      { notify: false, refreshServiceStatus: false },
+    )
   }
 
   const handleSavePorts = async () => {
@@ -424,33 +462,22 @@ const AppProxyPage = () => {
       return
     }
 
-    await saveSettings({
-      ...settings,
-      listener_base_port: parsedBase,
-      relay_tcp_port: parsedTcp,
-      relay_udp_port: parsedUdp,
-    })
+    await saveSettings(
+      {
+        ...settings,
+        listener_base_port: parsedBase,
+        relay_tcp_port: parsedTcp,
+        relay_udp_port: parsedUdp,
+      },
+      { notify: true, refreshServiceStatus: true },
+    )
     setBasePortDraft(null)
     setRelayTcpPortDraft(null)
     setRelayUdpPortDraft(null)
   }
 
-  const handleSyncNow = async () => {
-    setBusy(true)
-    try {
-      const next = await syncAppProxy()
-      setStatus(next)
-      showNotice.success(t('app_proxy.page.feedback.synced'))
-    } catch (error) {
-      showNotice.error(error)
-      await refreshStatus()
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const handleReinstallService = async () => {
-    setBusy(true)
+    setReinstalling(true)
     try {
       await reinstallService()
       showNotice.success(t('app_proxy.page.feedback.serviceInstalled'))
@@ -458,7 +485,7 @@ const AppProxyPage = () => {
     } catch (error) {
       showNotice.error(error)
     } finally {
-      setBusy(false)
+      setReinstalling(false)
     }
   }
 
@@ -552,14 +579,20 @@ const AppProxyPage = () => {
       : [...settings.rules, cleaned]
 
     setRuleDialogOpen(false)
-    await saveSettings({ ...settings, rules: nextRules })
+    await saveSettings(
+      { ...settings, rules: nextRules },
+      { notify: true, refreshServiceStatus: true },
+    )
   }
 
   const handleToggleRuleEnabled = async (ruleId: string, enabled: boolean) => {
     const nextRules = settings.rules.map((r) =>
       r.id === ruleId ? { ...r, enabled } : r,
     )
-    await saveSettings({ ...settings, rules: nextRules }, false)
+    await saveSettings(
+      { ...settings, rules: nextRules },
+      { notify: false, refreshServiceStatus: true },
+    )
   }
 
   const handleQuickChangeNode = async (ruleId: string, nodeName: string) => {
@@ -570,12 +603,18 @@ const AppProxyPage = () => {
         ? { ...r, mode: 'node' as AppProxyRuleMode, target_node: trimmed }
         : r,
     )
-    await saveSettings({ ...settings, rules: nextRules }, false)
+    await saveSettings(
+      { ...settings, rules: nextRules },
+      { notify: false, refreshServiceStatus: true },
+    )
   }
 
   const handleDeleteRule = async (ruleId: string) => {
     const nextRules = settings.rules.filter((r) => r.id !== ruleId)
-    await saveSettings({ ...settings, rules: nextRules })
+    await saveSettings(
+      { ...settings, rules: nextRules },
+      { notify: true, refreshServiceStatus: true },
+    )
   }
 
   const handleMoveRule = async (index: number, delta: -1 | 1) => {
@@ -584,7 +623,10 @@ const AppProxyPage = () => {
     const nextRules = [...settings.rules]
     const [moved] = nextRules.splice(index, 1)
     nextRules.splice(targetIndex, 0, moved)
-    await saveSettings({ ...settings, rules: nextRules }, false)
+    await saveSettings(
+      { ...settings, rules: nextRules },
+      { notify: false, refreshServiceStatus: true },
+    )
   }
 
   const filteredProcesses = useMemo(() => {
@@ -800,7 +842,6 @@ const AppProxyPage = () => {
 
   return (
     <BasePage
-      full
       title={t('app_proxy.page.title')}
       header={
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
@@ -823,62 +864,38 @@ const AppProxyPage = () => {
         </Stack>
       }
     >
-      <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <Box sx={{ pb: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <Card variant="outlined">
           <CardContent
             sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
           >
             <Stack
-              direction={{ xs: 'column', sm: 'row' }}
+              direction="row"
               spacing={1.5}
               sx={{
                 justifyContent: 'space-between',
-                alignItems: { xs: 'flex-start', sm: 'center' },
+                alignItems: 'center',
               }}
             >
-              <Box>
-                <Stack
-                  direction="row"
-                  spacing={1}
-                  sx={{ alignItems: 'center' }}
-                >
-                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                    {t('app_proxy.page.status.masterSwitch')}
-                  </Typography>
-                  <Chip
-                    size="small"
-                    color={status?.running ? 'success' : 'default'}
-                    label={
-                      status?.running
-                        ? t('app_proxy.page.status.running')
-                        : t('app_proxy.page.status.stopped')
-                    }
-                  />
-                </Stack>
-                <Typography variant="body2" color="text.secondary">
-                  {t('app_proxy.page.subtitle')}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {t('app_proxy.page.status.masterDesc')}
-                </Typography>
-              </Box>
-
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                <Button
+                <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                  {t('app_proxy.page.status.masterSwitch')}
+                </Typography>
+                <Chip
                   size="small"
-                  variant="outlined"
-                  startIcon={<SyncRoundedIcon />}
-                  disabled={busy}
-                  onClick={() => void handleSyncNow()}
-                >
-                  {t('app_proxy.page.status.syncNow')}
-                </Button>
-                <Switch
-                  checked={settings.enabled}
-                  disabled={busy}
-                  onChange={(_, checked) => void handleToggleMaster(checked)}
+                  color={status?.running ? 'success' : 'default'}
+                  label={
+                    status?.running
+                      ? t('app_proxy.page.status.running')
+                      : t('app_proxy.page.status.stopped')
+                  }
                 />
               </Stack>
+
+              <Switch
+                checked={settings.enabled}
+                onChange={(_, checked) => void handleToggleMaster(checked)}
+              />
             </Stack>
 
             {statusAlert && (
@@ -890,7 +907,7 @@ const AppProxyPage = () => {
                       size="small"
                       color="inherit"
                       startIcon={<BuildRoundedIcon />}
-                      disabled={busy}
+                      disabled={reinstalling}
                       onClick={() => void handleReinstallService()}
                     >
                       {t('app_proxy.page.status.reinstallService')}
@@ -951,7 +968,6 @@ const AppProxyPage = () => {
                       <Switch
                         size="small"
                         checked={settings.send_domain_to_proxy}
-                        disabled={busy}
                         onChange={(_, checked) =>
                           void handleToggleSendDomain(checked)
                         }
@@ -1003,10 +1019,9 @@ const AppProxyPage = () => {
                     size="small"
                     variant="outlined"
                     disabled={
-                      busy ||
-                      (basePortInput === String(settings.listener_base_port) &&
-                        relayTcpPortInput === String(settings.relay_tcp_port) &&
-                        relayUdpPortInput === String(settings.relay_udp_port))
+                      basePortInput === String(settings.listener_base_port) &&
+                      relayTcpPortInput === String(settings.relay_tcp_port) &&
+                      relayUdpPortInput === String(settings.relay_udp_port)
                     }
                     onClick={() => void handleSavePorts()}
                   >
@@ -1023,34 +1038,24 @@ const AppProxyPage = () => {
             sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
           >
             <Stack
-              direction={{ xs: 'column', sm: 'row' }}
+              direction="row"
               spacing={1.5}
               sx={{
                 justifyContent: 'space-between',
-                alignItems: { xs: 'flex-start', sm: 'center' },
+                alignItems: 'center',
               }}
             >
-              <Stack
-                direction="row"
-                spacing={1.25}
-                sx={{ alignItems: 'center' }}
-              >
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                 <PictureInPictureAltRoundedIcon color="primary" />
-                <Box>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                    {t('app_proxy.page.overlay.title')}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {t('app_proxy.page.overlay.subtitle')}
-                  </Typography>
-                </Box>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                  {t('app_proxy.page.overlay.title')}
+                </Typography>
               </Stack>
 
               <Switch
                 checked={settings.overlay.enabled}
-                disabled={busy}
                 onChange={(_, checked) =>
-                  void handleUpdateOverlay({ enabled: checked }, true)
+                  void handleUpdateOverlay({ enabled: checked })
                 }
               />
             </Stack>
@@ -1063,33 +1068,147 @@ const AppProxyPage = () => {
                 sx={{ justifyContent: 'space-between' }}
               >
                 <Stack spacing={2} sx={{ flex: 1, minWidth: 0 }}>
-                  <Box>
-                    <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
-                      {t('app_proxy.page.overlay.visibilityLabel')}
-                    </Typography>
-                    <ToggleButtonGroup
-                      exclusive
-                      size="small"
-                      color="primary"
-                      value={settings.overlay.visibility}
-                      disabled={busy}
-                      onChange={(
-                        _,
-                        value: AppProxyOverlayVisibility | null,
-                      ) => {
-                        if (value) {
-                          void handleUpdateOverlay({ visibility: value })
-                        }
-                      }}
-                    >
-                      <ToggleButton value="active-only">
-                        {t('app_proxy.page.overlay.visibilityActiveOnly')}
-                      </ToggleButton>
-                      <ToggleButton value="always">
-                        {t('app_proxy.page.overlay.visibilityAlways')}
-                      </ToggleButton>
-                    </ToggleButtonGroup>
-                  </Box>
+                  <Stack
+                    direction={{ xs: 'column', sm: 'row' }}
+                    spacing={2.5}
+                    sx={{ alignItems: { xs: 'flex-start', sm: 'center' } }}
+                  >
+                    <Box>
+                      <Typography
+                        variant="body2"
+                        sx={{ fontWeight: 600, mb: 1 }}
+                      >
+                        {t('app_proxy.page.overlay.visibilityLabel')}
+                      </Typography>
+                      <ToggleButtonGroup
+                        exclusive
+                        size="small"
+                        color="primary"
+                        value={settings.overlay.visibility}
+                        onChange={(
+                          _,
+                          value: AppProxyOverlayVisibility | null,
+                        ) => {
+                          if (value) {
+                            void handleUpdateOverlay({ visibility: value })
+                          }
+                        }}
+                      >
+                        <ToggleButton value="active-only">
+                          {t('app_proxy.page.overlay.visibilityActiveOnly')}
+                        </ToggleButton>
+                        <ToggleButton value="always">
+                          {t('app_proxy.page.overlay.visibilityAlways')}
+                        </ToggleButton>
+                      </ToggleButtonGroup>
+                    </Box>
+
+                    <Box sx={{ minWidth: 220 }}>
+                      <Typography
+                        variant="body2"
+                        sx={{ fontWeight: 600, mb: 1 }}
+                      >
+                        {t('app_proxy.page.overlay.appearanceLabel')}
+                      </Typography>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+                      >
+                        {OVERLAY_COLOR_PRESETS.map((preset) => {
+                          const selected =
+                            settings.overlay.background_color.toLowerCase() ===
+                            preset.color
+                          return (
+                            <Tooltip key={preset.color} title={preset.label}>
+                              <Box
+                                component="button"
+                                type="button"
+                                onClick={() =>
+                                  void handleUpdateOverlay({
+                                    background_color: preset.color,
+                                  })
+                                }
+                                sx={{
+                                  width: 24,
+                                  height: 24,
+                                  borderRadius: '50%',
+                                  bgcolor: preset.color,
+                                  border: selected ? '2px solid' : '1px solid',
+                                  borderColor: selected
+                                    ? 'primary.main'
+                                    : 'divider',
+                                  boxShadow: selected
+                                    ? '0 0 0 2px rgba(25, 118, 210, 0.28)'
+                                    : 'none',
+                                  cursor: 'pointer',
+                                  p: 0,
+                                }}
+                              />
+                            </Tooltip>
+                          )
+                        })}
+                        <Tooltip
+                          title={t('app_proxy.page.overlay.customColor')}
+                        >
+                          <Box
+                            component="input"
+                            type="color"
+                            value={settings.overlay.background_color}
+                            onChange={(
+                              e: React.ChangeEvent<HTMLInputElement>,
+                            ) =>
+                              void handleUpdateOverlay({
+                                background_color: e.target.value,
+                              })
+                            }
+                            sx={{
+                              width: 26,
+                              height: 26,
+                              p: 0,
+                              border: '1px solid',
+                              borderColor: 'divider',
+                              borderRadius: 1,
+                              bgcolor: 'transparent',
+                              cursor: 'pointer',
+                            }}
+                          />
+                        </Tooltip>
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          sx={{ alignItems: 'center', minWidth: 120, ml: 0.5 }}
+                        >
+                          <Typography variant="caption" color="text.secondary">
+                            {t('app_proxy.page.overlay.opacity')}
+                          </Typography>
+                          <Slider
+                            size="small"
+                            min={35}
+                            max={96}
+                            value={opacityValue}
+                            onChange={(_, val) => {
+                              if (typeof val === 'number') setOpacityDraft(val)
+                            }}
+                            onChangeCommitted={(_, val) => {
+                              if (typeof val === 'number') {
+                                setOpacityDraft(null)
+                                void handleUpdateOverlay({ opacity: val })
+                              }
+                            }}
+                            sx={{ width: 84 }}
+                          />
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ minWidth: 30 }}
+                          >
+                            {opacityValue}%
+                          </Typography>
+                        </Stack>
+                      </Stack>
+                    </Box>
+                  </Stack>
 
                   <Box>
                     <Stack
@@ -1108,14 +1227,12 @@ const AppProxyPage = () => {
                         <Stack direction="row" spacing={0.5}>
                           <Button
                             size="small"
-                            disabled={busy}
                             onClick={() => void handleSetAllRulesOverlay(true)}
                           >
                             {t('app_proxy.page.overlay.selectAll')}
                           </Button>
                           <Button
                             size="small"
-                            disabled={busy}
                             onClick={() => void handleSetAllRulesOverlay(false)}
                           >
                             {t('app_proxy.page.overlay.selectNone')}
@@ -1140,7 +1257,7 @@ const AppProxyPage = () => {
                             key={rule.id}
                             size="small"
                             clickable
-                            disabled={busy || !rule.enabled}
+                            disabled={!rule.enabled}
                             color={rule.show_overlay ? 'primary' : 'default'}
                             variant={rule.show_overlay ? 'filled' : 'outlined'}
                             label={rule.process_name}
@@ -1200,7 +1317,6 @@ const AppProxyPage = () => {
                         <Button
                           key={cell.value}
                           size="small"
-                          disabled={busy}
                           variant={selected ? 'contained' : 'outlined'}
                           color={selected ? 'primary' : 'inherit'}
                           sx={{
@@ -1307,7 +1423,6 @@ const AppProxyPage = () => {
                           <Switch
                             size="small"
                             checked={rule.enabled}
-                            disabled={busy}
                             onChange={(_, checked) =>
                               void handleToggleRuleEnabled(rule.id, checked)
                             }
@@ -1317,7 +1432,7 @@ const AppProxyPage = () => {
                           <Switch
                             size="small"
                             checked={rule.show_overlay}
-                            disabled={busy || !rule.enabled}
+                            disabled={!rule.enabled}
                             onChange={(_, checked) =>
                               void handleToggleRuleOverlay(rule.id, checked)
                             }
@@ -1351,7 +1466,7 @@ const AppProxyPage = () => {
                             <span>
                               <IconButton
                                 size="small"
-                                disabled={index === 0 || busy}
+                                disabled={index === 0}
                                 onClick={() => void handleMoveRule(index, -1)}
                               >
                                 <ArrowUpwardRoundedIcon fontSize="small" />
@@ -1362,9 +1477,7 @@ const AppProxyPage = () => {
                             <span>
                               <IconButton
                                 size="small"
-                                disabled={
-                                  index === settings.rules.length - 1 || busy
-                                }
+                                disabled={index === settings.rules.length - 1}
                                 onClick={() => void handleMoveRule(index, 1)}
                               >
                                 <ArrowDownwardRoundedIcon fontSize="small" />
@@ -1374,7 +1487,6 @@ const AppProxyPage = () => {
                           <Tooltip title={t('app_proxy.page.actions.edit')}>
                             <IconButton
                               size="small"
-                              disabled={busy}
                               onClick={() => openEditRuleDialog(rule)}
                             >
                               <EditOutlinedIcon fontSize="small" />
@@ -1384,7 +1496,6 @@ const AppProxyPage = () => {
                             <IconButton
                               size="small"
                               color="error"
-                              disabled={busy}
                               onClick={() => void handleDeleteRule(rule.id)}
                             >
                               <DeleteOutlineRoundedIcon fontSize="small" />
@@ -1725,7 +1836,6 @@ const AppProxyPage = () => {
           </Button>
           <Button
             variant="contained"
-            disabled={busy}
             onClick={() => void handleSaveRuleDialog()}
           >
             {t('app_proxy.page.actions.save')}

@@ -1,14 +1,12 @@
 {
   "page": {
-    "title": "应用代理 (ProxyBridge)",
-    "subtitle": "无需开启系统代理或 TUN，按进程透明接管流量并可为每个应用指定节点",
+    "title": "应用代理",
     "tabs": {
       "rules": "应用规则",
       "flows": "实时连接"
     },
     "status": {
       "masterSwitch": "启用应用代理",
-      "masterDesc": "通过 Clash Verge Service 托管 WinDivert 驱动，仅拦截下方规则命中的进程流量",
       "running": "拦截运行中",
       "stopped": "未运行",
       "serviceRequired": "需要启用并运行 Clash Verge Service（服务模式）才能接管应用流量。",
@@ -16,19 +14,18 @@
       "dllMissing": "未在服务目录检测到 ProxyBridgeCore.dll / WinDivert 驱动，请重新安装服务以自动部署。",
       "unsupportedPlatform": "基于 WinDivert 的应用代理目前仅支持 Windows 平台。",
       "reinstallService": "安装 / 更新服务",
-      "syncNow": "立即同步",
       "refresh": "刷新",
       "mixedPort": "默认规则端口",
       "relayPort": "中继端口",
       "activeRules": "生效规则",
       "pinnedPorts": "节点专用端口",
-      "sendDomain": "发送域名到 Clash (DNS 嗅探)",
-      "sendDomainDesc": "向 Clash 传递应用解析的域名（SOCKS5h），使域名分流与 Fake-IP 生效",
+      "sendDomain": "域名分流 (DNS 嗅探)",
+      "sendDomainDesc": "向 Clash 传递应用请求的域名（SOCKS5h），使 Clash 里的域名分流规则与 Fake-IP 生效；建议保持开启",
       "basePort": "节点监听起始端口",
       "relayTcpPort": "中继 TCP 端口",
       "relayUdpPort": "中继 UDP 端口",
       "relayPortHint": "ProxyBridge 内部重定向端口（默认 34020 / 34021，可自由修改以避免与其他软件冲突）",
-      "saveSettings": "保存设置"
+      "saveSettings": "保存端口"
     },
     "actions": {
       "addRule": "添加应用规则",
@@ -89,11 +86,13 @@
     },
     "overlay": {
       "title": "应用悬浮窗",
-      "subtitle": "在被代理的应用窗口上显示实时流量与路由状态，并可一键切换直连 / 代理",
       "visibilityLabel": "显示方式",
       "visibilityActiveOnly": "窗口激活时显示",
       "visibilityAlways": "常显（跟随应用窗口）",
-      "positionLabel": "悬浮窗位置（九宫格，不含居中）",
+      "appearanceLabel": "悬浮窗颜色与透明度",
+      "customColor": "自定义颜色",
+      "opacity": "透明度",
+      "positionLabel": "悬浮窗位置",
       "centerWindow": "应用窗口",
       "positions": {
         "topLeft": "左上",
@@ -125,7 +124,6 @@
     },
     "feedback": {
       "saved": "应用代理配置已保存并同步",
-      "synced": "应用代理规则已同步到系统服务",
       "serviceInstalled": "系统服务已安装 / 更新，正在重新同步",
       "processRequired": "请输入进程名称（例如 app.exe）",
       "nodeRequired": "指定节点模式下请选择目标节点或策略组",

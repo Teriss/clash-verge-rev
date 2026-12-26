@@ -1,14 +1,12 @@
 {
   "page": {
-    "title": "App Proxy (ProxyBridge)",
-    "subtitle": "Transparently route selected Windows apps through Clash without System Proxy or TUN, with optional per-app node pinning",
+    "title": "App Proxy",
     "tabs": {
       "rules": "App Rules",
       "flows": "Live Flows"
     },
     "status": {
       "masterSwitch": "Enable App Proxy",
-      "masterDesc": "Managed by Clash Verge Service via WinDivert; only processes matching rules below are intercepted",
       "running": "Intercepting",
       "stopped": "Stopped",
       "serviceRequired": "Clash Verge Service (Service Mode) must be running to intercept per-app traffic.",
@@ -16,19 +14,18 @@
       "dllMissing": "ProxyBridgeCore.dll or WinDivert driver is missing in the service directory. Reinstall the service to deploy them.",
       "unsupportedPlatform": "WinDivert-based App Proxy is currently supported on Windows only.",
       "reinstallService": "Install / Update Service",
-      "syncNow": "Sync Now",
       "refresh": "Refresh",
       "mixedPort": "Default Port",
       "relayPort": "Relay Ports",
       "activeRules": "Active Rules",
       "pinnedPorts": "Pinned Listeners",
-      "sendDomain": "Send Domain to Clash (DNS Snooping)",
-      "sendDomainDesc": "Forward snooped hostnames (SOCKS5h) so Clash domain rules and Fake-IP remain effective",
+      "sendDomain": "Domain Routing (DNS Snooping)",
+      "sendDomainDesc": "Forward snooped hostnames (SOCKS5h) so Clash domain rules and Fake-IP remain effective; recommended on",
       "basePort": "Node Listener Base Port",
       "relayTcpPort": "Relay TCP Port",
       "relayUdpPort": "Relay UDP Port",
       "relayPortHint": "Internal WinDivert relay ports (default 34020 / 34021; customize to avoid port conflicts)",
-      "saveSettings": "Save Settings"
+      "saveSettings": "Save Ports"
     },
     "actions": {
       "addRule": "Add App Rule",
@@ -89,11 +86,13 @@
     },
     "overlay": {
       "title": "Floating App Overlay",
-      "subtitle": "Display a translucent real-time traffic HUD on proxied app windows with a quick Direct / Proxy toggle",
       "visibilityLabel": "Visibility Mode",
       "visibilityActiveOnly": "When Window Is Active",
       "visibilityAlways": "Always Show (Follow Window)",
-      "positionLabel": "Anchor Position (3x3 Grid, Excluding Center)",
+      "appearanceLabel": "Overlay Color & Opacity",
+      "customColor": "Custom Color",
+      "opacity": "Opacity",
+      "positionLabel": "Overlay Position",
       "centerWindow": "App Window",
       "positions": {
         "topLeft": "Top Left",
@@ -125,7 +124,6 @@
     },
     "feedback": {
       "saved": "App Proxy settings saved and synced",
-      "synced": "App Proxy rules synced to service",
       "serviceInstalled": "Service installed / updated, re-syncing",
       "processRequired": "Please enter a process name (e.g. app.exe)",
       "nodeRequired": "Please choose a target node or proxy group",

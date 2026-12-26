@@ -1,21 +1,27 @@
 import {
+  AppsRounded,
   ComputerRounded,
-  TroubleshootRounded,
   HelpOutlineRounded,
+  PictureInPictureAltRounded,
+  SettingsRounded,
   SvgIconComponent,
+  TroubleshootRounded,
 } from '@mui/icons-material'
 import {
   Box,
-  Typography,
-  Stack,
+  Fade,
+  IconButton,
   Paper,
+  Stack,
+  Switch,
   Tooltip,
+  Typography,
   alpha,
   useTheme,
-  Fade,
 } from '@mui/material'
-import { useState, useMemo, useCallback, memo, FC } from 'react'
+import { FC, memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 
 import ProxyControlSwitches from '@/components/shared/proxy-control-switches'
 import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
@@ -40,12 +46,12 @@ const TabButton: FC<TabButtonProps> = memo(
       onClick={onClick}
       sx={{
         cursor: 'pointer',
-        px: 2,
+        px: 1.5,
         py: 1,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 1,
+        gap: 0.75,
         bgcolor: isActive ? 'primary.main' : 'background.paper',
         color: isActive ? 'primary.contrastText' : 'text.primary',
         borderRadius: 1.5,
@@ -72,7 +78,11 @@ const TabButton: FC<TabButtonProps> = memo(
       }}
     >
       <Icon fontSize="small" />
-      <Typography variant="body2" sx={{ fontWeight: isActive ? 600 : 400 }}>
+      <Typography
+        variant="body2"
+        noWrap
+        sx={{ fontWeight: isActive ? 600 : 400 }}
+      >
         {label}
       </Typography>
       {hasIndicator && (
@@ -83,8 +93,8 @@ const TabButton: FC<TabButtonProps> = memo(
             borderRadius: '50%',
             bgcolor: isActive ? '#fff' : 'success.main',
             position: 'absolute',
-            top: 8,
-            right: 8,
+            top: 7,
+            right: 7,
           }}
         />
       )}
@@ -135,16 +145,22 @@ const TabDescription: FC<TabDescriptionProps> = memo(
 export const ProxyTunCard: FC = () => {
   const { t } = useTranslation()
   const theme = useTheme()
+  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<string>(
     () => localStorage.getItem(LOCAL_STORAGE_TAB_KEY) || 'system',
   )
 
-  const { verge } = useVerge()
+  const { verge, patchVerge } = useVerge()
   const { isTunModeAvailable } = useSystemState()
   // Display the observed OS state, not the requested configuration.
   const { indicator: systemProxyIndicator } = useSystemProxyState()
 
-  const { enable_tun_mode } = verge ?? {}
+  const { enable_tun_mode, app_proxy } = verge ?? {}
+  const appProxyEnabled = Boolean(app_proxy?.enabled)
+  const appProxyOverlayEnabled = Boolean(app_proxy?.overlay?.enabled)
+  const appProxyActiveRulesCount = (app_proxy?.rules ?? []).filter(
+    (rule) => rule.enabled,
+  ).length
 
   const handleError = (err: unknown) => {
     showNotice.error(err)
@@ -160,6 +176,63 @@ export const ProxyTunCard: FC = () => {
     localStorage.setItem(LOCAL_STORAGE_TAB_KEY, 'tun')
   }, [])
 
+  const handleAppProxyTabClick = useCallback(() => {
+    setActiveTab('app-proxy')
+    localStorage.setItem(LOCAL_STORAGE_TAB_KEY, 'app-proxy')
+  }, [])
+
+  const handleToggleAppProxy = useCallback(
+    async (enabled: boolean) => {
+      try {
+        await patchVerge({
+          app_proxy: {
+            enabled,
+            listener_base_port: app_proxy?.listener_base_port ?? 17890,
+            relay_tcp_port: app_proxy?.relay_tcp_port ?? 34020,
+            relay_udp_port: app_proxy?.relay_udp_port ?? 34021,
+            send_domain_to_proxy: app_proxy?.send_domain_to_proxy ?? true,
+            overlay: {
+              enabled: app_proxy?.overlay?.enabled ?? false,
+              position: app_proxy?.overlay?.position ?? 'bottom-right',
+              visibility: app_proxy?.overlay?.visibility ?? 'active-only',
+              background_color:
+                app_proxy?.overlay?.background_color ?? '#ffffff',
+              opacity: app_proxy?.overlay?.opacity ?? 78,
+            },
+            rules: app_proxy?.rules ?? [],
+          },
+        })
+      } catch (err) {
+        showNotice.error(err)
+      }
+    },
+    [app_proxy, patchVerge],
+  )
+
+  const handleToggleAppOverlay = useCallback(async () => {
+    try {
+      await patchVerge({
+        app_proxy: {
+          enabled: app_proxy?.enabled ?? false,
+          listener_base_port: app_proxy?.listener_base_port ?? 17890,
+          relay_tcp_port: app_proxy?.relay_tcp_port ?? 34020,
+          relay_udp_port: app_proxy?.relay_udp_port ?? 34021,
+          send_domain_to_proxy: app_proxy?.send_domain_to_proxy ?? true,
+          overlay: {
+            enabled: !appProxyOverlayEnabled,
+            position: app_proxy?.overlay?.position ?? 'bottom-right',
+            visibility: app_proxy?.overlay?.visibility ?? 'active-only',
+            background_color: app_proxy?.overlay?.background_color ?? '#ffffff',
+            opacity: app_proxy?.overlay?.opacity ?? 78,
+          },
+          rules: app_proxy?.rules ?? [],
+        },
+      })
+    } catch (err) {
+      showNotice.error(err)
+    }
+  }, [app_proxy, appProxyOverlayEnabled, patchVerge])
+
   const tabDescription = useMemo(() => {
     if (activeTab === 'system') {
       return {
@@ -168,17 +241,34 @@ export const ProxyTunCard: FC = () => {
           : t('home.components.proxyTun.status.systemProxyDisabled'),
         tooltip: t('home.components.proxyTun.tooltips.systemProxy'),
       }
-    } else {
+    }
+    if (activeTab === 'app-proxy') {
       return {
-        text: !isTunModeAvailable
-          ? t('home.components.proxyTun.status.tunModeServiceRequired')
-          : enable_tun_mode
-            ? t('home.components.proxyTun.status.tunModeEnabled')
-            : t('home.components.proxyTun.status.tunModeDisabled'),
-        tooltip: t('home.components.proxyTun.tooltips.tunMode'),
+        text: appProxyEnabled
+          ? t('home.components.proxyTun.status.appProxyEnabled', {
+              count: appProxyActiveRulesCount,
+            })
+          : t('home.components.proxyTun.status.appProxyDisabled'),
+        tooltip: t('home.components.proxyTun.tooltips.appProxy'),
       }
     }
-  }, [activeTab, systemProxyIndicator, enable_tun_mode, isTunModeAvailable, t])
+    return {
+      text: !isTunModeAvailable
+        ? t('home.components.proxyTun.status.tunModeServiceRequired')
+        : enable_tun_mode
+          ? t('home.components.proxyTun.status.tunModeEnabled')
+          : t('home.components.proxyTun.status.tunModeDisabled'),
+      tooltip: t('home.components.proxyTun.tooltips.tunMode'),
+    }
+  }, [
+    activeTab,
+    systemProxyIndicator,
+    appProxyEnabled,
+    appProxyActiveRulesCount,
+    enable_tun_mode,
+    isTunModeAvailable,
+    t,
+  ])
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
@@ -206,6 +296,13 @@ export const ProxyTunCard: FC = () => {
           label={t('settings.sections.system.toggles.tunMode')}
           hasIndicator={enable_tun_mode! && isTunModeAvailable}
         />
+        <TabButton
+          isActive={activeTab === 'app-proxy'}
+          onClick={handleAppProxyTabClick}
+          icon={AppsRounded}
+          label={t('app_proxy.page.title')}
+          hasIndicator={appProxyEnabled}
+        />
       </Stack>
 
       <Box
@@ -232,15 +329,64 @@ export const ProxyTunCard: FC = () => {
           borderRadius: 2,
         }}
       >
-        <ProxyControlSwitches
-          onError={handleError}
-          label={
-            activeTab === 'system'
-              ? t('settings.sections.system.toggles.systemProxy')
-              : t('settings.sections.system.toggles.tunMode')
-          }
-          noRightPadding={true}
-        />
+        {activeTab === 'app-proxy' ? (
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              px: 1,
+              py: 0.25,
+            }}
+          >
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <AppsRounded
+                fontSize="small"
+                color={appProxyEnabled ? 'primary' : 'action'}
+              />
+              <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                {t('app_proxy.page.title')}
+              </Typography>
+              <Tooltip
+                title={t('home.components.proxyTun.tooltips.manageAppProxy')}
+              >
+                <IconButton
+                  size="small"
+                  onClick={() => void navigate('/app-proxy')}
+                >
+                  <SettingsRounded fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip
+                title={t('home.components.proxyTun.tooltips.toggleAppOverlay')}
+              >
+                <IconButton
+                  size="small"
+                  color={appProxyOverlayEnabled ? 'primary' : 'default'}
+                  onClick={() => void handleToggleAppOverlay()}
+                >
+                  <PictureInPictureAltRounded fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Stack>
+
+            <Switch
+              checked={appProxyEnabled}
+              onChange={(_, checked) => void handleToggleAppProxy(checked)}
+            />
+          </Stack>
+        ) : (
+          <ProxyControlSwitches
+            onError={handleError}
+            label={
+              activeTab === 'system'
+                ? t('settings.sections.system.toggles.systemProxy')
+                : t('settings.sections.system.toggles.tunMode')
+            }
+            noRightPadding={true}
+          />
+        )}
       </Box>
     </Box>
   )

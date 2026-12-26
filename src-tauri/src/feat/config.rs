@@ -35,13 +35,27 @@ pub(super) async fn apply_verge_patch_locked(
     patch: &IVerge,
     not_save_file: bool,
 ) -> Result<()> {
+    let mut effects = super::effects::verge_effects(patch);
+    if let Some(next_app_proxy) = patch.app_proxy.as_ref() {
+        let prev_app_proxy = Config::verge().await.data_arc().app_proxy.clone().unwrap_or_default();
+        if patch.enable_tun_mode.is_none()
+            && patch.tailscale.is_none()
+            && !prev_app_proxy.needs_clash_reload(next_app_proxy)
+        {
+            effects.before_commit.remove(&super::effects::Effect::ClashConfig);
+        }
+        if !prev_app_proxy.needs_service_sync(next_app_proxy) {
+            effects.before_commit.remove(&super::effects::Effect::AppProxy);
+        }
+    }
+
     super::executor::apply(
         _config_write,
         super::executor::Patch::Verge {
             patch,
             persist: !not_save_file,
         },
-        super::effects::verge_effects(patch),
+        effects,
     )
     .await
 }

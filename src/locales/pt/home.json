@@ -33,11 +33,16 @@
         "systemProxyDisabled": "Proxy do sistema desativado",
         "tunModeServiceRequired": "Modo TUN requer o serviço",
         "tunModeEnabled": "Modo TUN ativado",
-        "tunModeDisabled": "Modo TUN desativado"
+        "tunModeDisabled": "Modo TUN desativado",
+        "appProxyEnabled": "App Proxy Enabled ({{count}} active rules)",
+        "appProxyDisabled": "App Proxy Disabled"
       },
       "tooltips": {
         "systemProxy": "Informações do proxy do sistema",
-        "tunMode": "Informações de interceptação do modo TUN"
+        "tunMode": "Informações de interceptação do modo TUN",
+        "appProxy": "Transparently proxy selected applications without System Proxy or TUN",
+        "manageAppProxy": "Open App Proxy rules & settings",
+        "toggleAppOverlay": "Toggle floating app overlay"
       }
     },
     "clashInfo": {

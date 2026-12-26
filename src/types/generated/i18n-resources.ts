@@ -41,7 +41,6 @@ export interface TranslationResources {
           processRequired: string
           saved: string
           serviceInstalled: string
-          synced: string
         }
         flows: {
           age: string
@@ -57,9 +56,12 @@ export interface TranslationResources {
           rules: string
         }
         overlay: {
+          appearanceLabel: string
           appsLabel: string
           centerWindow: string
+          customColor: string
           emptyApps: string
+          opacity: string
           positionLabel: string
           positions: {
             bottomCenter: string
@@ -73,7 +75,6 @@ export interface TranslationResources {
           }
           selectAll: string
           selectNone: string
-          subtitle: string
           title: string
           visibilityActiveOnly: string
           visibilityAlways: string
@@ -94,7 +95,6 @@ export interface TranslationResources {
           activeRules: string
           basePort: string
           dllMissing: string
-          masterDesc: string
           masterSwitch: string
           mixedPort: string
           pinnedPorts: string
@@ -111,10 +111,8 @@ export interface TranslationResources {
           serviceRequired: string
           serviceUpgradeRequired: string
           stopped: string
-          syncNow: string
           unsupportedPlatform: string
         }
-        subtitle: string
         table: {
           actions: string
           allTraffic: string
@@ -283,6 +281,8 @@ export interface TranslationResources {
         }
         proxyTun: {
           status: {
+            appProxyDisabled: string
+            appProxyEnabled: string
             systemProxyDisabled: string
             systemProxyEnabled: string
             tunModeDisabled: string
@@ -290,7 +290,10 @@ export interface TranslationResources {
             tunModeServiceRequired: string
           }
           tooltips: {
+            appProxy: string
+            manageAppProxy: string
             systemProxy: string
+            toggleAppOverlay: string
             tunMode: string
           }
         }

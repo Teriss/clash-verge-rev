@@ -532,10 +532,6 @@ export async function getAppProxyFlows() {
   return commands.getAppProxyFlows()
 }
 
-export async function syncAppProxy() {
-  return commands.syncAppProxy()
-}
-
 export async function listRunningProcesses() {
   return commands.listRunningProcesses()
 }

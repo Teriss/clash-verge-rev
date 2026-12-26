@@ -33,11 +33,16 @@
         "systemProxyDisabled": "Đã tắt proxy hệ thống",
         "tunModeServiceRequired": "Chế độ TUN cần dịch vụ hệ thống",
         "tunModeEnabled": "Đã bật chế độ TUN",
-        "tunModeDisabled": "Đã tắt chế độ TUN"
+        "tunModeDisabled": "Đã tắt chế độ TUN",
+        "appProxyEnabled": "App Proxy Enabled ({{count}} active rules)",
+        "appProxyDisabled": "App Proxy Disabled"
       },
       "tooltips": {
         "systemProxy": "Thông tin proxy hệ thống",
-        "tunMode": "Thông tin chặn bắt của chế độ TUN"
+        "tunMode": "Thông tin chặn bắt của chế độ TUN",
+        "appProxy": "Transparently proxy selected applications without System Proxy or TUN",
+        "manageAppProxy": "Open App Proxy rules & settings",
+        "toggleAppOverlay": "Toggle floating app overlay"
       }
     },
     "clashInfo": {
