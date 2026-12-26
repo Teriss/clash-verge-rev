@@ -1,5 +1,5 @@
 diff --git a/Windows/src/ProxyBridge.c b/Windows/src/ProxyBridge.c
-index 8635ccb..11f9509 100644
+index 8635ccb..948d222 100644
 --- a/Windows/src/ProxyBridge.c
 +++ b/Windows/src/ProxyBridge.c
 @@ -71,6 +71,9 @@ volatile LONG port_decided_bitmap[2048] = {0};  // 8 KB
@@ -84,10 +84,40 @@ index 8635ccb..11f9509 100644
                  {
                      // Snoop DNS responses to build the IP→hostname cache used by
                      // socks5_connect_domain() so that SOCKS5 proxies receive the
-@@ -1187,10 +1190,19 @@ static DWORD WINAPI fw_ensure_thread(LPVOID arg)
+@@ -1187,10 +1190,49 @@ static DWORD WINAPI fw_ensure_thread(LPVOID arg)
      return 0;
  }
  
++static void cleanup_failed_start(void)
++{
++    running = FALSE;
++    if (udp_relay_thread != NULL)
++    {
++        WaitForSingleObject(udp_relay_thread, 3000);
++        CloseHandle(udp_relay_thread);
++        udp_relay_thread = NULL;
++    }
++    if (cleanup_thread != NULL)
++    {
++        WaitForSingleObject(cleanup_thread, 3000);
++        CloseHandle(cleanup_thread);
++        cleanup_thread = NULL;
++    }
++    if (proxy_thread != NULL)
++    {
++        WaitForSingleObject(proxy_thread, 3000);
++        CloseHandle(proxy_thread);
++        proxy_thread = NULL;
++    }
++    if (g_fw_thread != NULL)
++    {
++        WaitForSingleObject(g_fw_thread, 5000);
++        CloseHandle(g_fw_thread);
++        g_fw_thread = NULL;
++    }
++    relay_pool_stop();
++}
++
 +PROXYBRIDGE_API BOOL ProxyBridge_SetRelayPorts(UINT16 tcp_port, UINT16 udp_port)
 +{
 +    if (running || tcp_port < 1024 || udp_port < 1024 || tcp_port == udp_port)
@@ -105,7 +135,7 @@ index 8635ccb..11f9509 100644
  
      if (running)
          return FALSE;
-@@ -1204,6 +1216,8 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+@@ -1204,6 +1246,8 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
      if (g_has_domain_rules)
          flush_dns_resolver_cache();
  
@@ -114,7 +144,7 @@ index 8635ccb..11f9509 100644
      running = TRUE;
  
      relay_pool_start();   // optional: connections fall back to blocking relay threads without it
-@@ -1244,7 +1258,35 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+@@ -1244,7 +1288,23 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
          }
      }
  
@@ -133,25 +163,13 @@ index 8635ccb..11f9509 100644
 +        (udp_relay_thread && InterlockedCompareExchange(&g_udp_relay_state, 0, 0) <= 0))
 +    {
 +        log_message("Relay listener failed to bind on TCP:%u / UDP:%u", g_local_relay_port, g_local_udp_relay_port);
-+        running = FALSE;
-+        if (udp_relay_thread)
-+        {
-+            WaitForSingleObject(udp_relay_thread, 3000);
-+            CloseHandle(udp_relay_thread);
-+            udp_relay_thread = NULL;
-+        }
-+        WaitForSingleObject(cleanup_thread, 3000);
-+        CloseHandle(cleanup_thread);
-+        cleanup_thread = NULL;
-+        WaitForSingleObject(proxy_thread, 3000);
-+        CloseHandle(proxy_thread);
-+        proxy_thread = NULL;
++        cleanup_failed_start();
 +        return FALSE;
 +    }
  
      // "not impostor" ensures WinDivert never re-captures packets it already injected.
      // Without this, each WinDivertSend re-enters the capture queue, creating
-@@ -1264,8 +1306,8 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+@@ -1264,15 +1324,28 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
          "(ipv6 and tcp and (outbound or loopback or (tcp.DstPort == %d or tcp.SrcPort == %d))) or "
          "(ipv6 and udp and (outbound or loopback or (udp.DstPort == %d or udp.SrcPort == %d)) and "
              "udp.SrcPort != 546 and udp.DstPort != 546 and udp.SrcPort != 547 and udp.DstPort != 547))",
@@ -162,6 +180,40 @@ index 8635ccb..11f9509 100644
  
      // Note: Added 'loopback' to filter to capture localhost (127.x.x.x) traffic
      // This enables proxying local connections for MITM scenarios
+-    windivert_handle = WinDivertOpen(filter, WINDIVERT_LAYER_NETWORK, priority, 0);
++    // Retry briefly when Windows SCM is still unloading/deleting WinDivert right after a prior Stop().
++    DWORD wd_err = 0;
++    for (int wd_attempt = 0; wd_attempt < 15; wd_attempt++)
++    {
++        windivert_handle = WinDivertOpen(filter, WINDIVERT_LAYER_NETWORK, priority, 0);
++        if (windivert_handle != INVALID_HANDLE_VALUE)
++            break;
++        wd_err = GetLastError();
++        if (wd_err == 1072 || wd_err == 1056 || wd_err == 1061 || wd_err == 1053 || wd_err == 21)
++        {
++            Sleep(200);
++            continue;
++        }
++        break;
++    }
+     if (windivert_handle == INVALID_HANDLE_VALUE)
+     {
+-        DWORD wd_err = GetLastError();
+         switch (wd_err)
+         {
+             case 2:    // ERROR_FILE_NOT_FOUND
+@@ -1294,10 +1367,7 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+                 log_message("Failed to open WinDivert (%lu): Ensure ProxyBridge is installed correctly and running as Administrator.", wd_err);
+                 break;
+         }
+-        running = FALSE;
+-        WaitForSingleObject(proxy_thread, INFINITE);
+-        CloseHandle(proxy_thread);
+-        proxy_thread = NULL;
++        cleanup_failed_start();
+         return FALSE;
+     }
+ 
 diff --git a/Windows/src/ProxyBridge.h b/Windows/src/ProxyBridge.h
 index 034f75b..1ae9ea9 100644
 --- a/Windows/src/ProxyBridge.h
