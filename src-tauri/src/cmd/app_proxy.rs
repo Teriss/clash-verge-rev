@@ -40,6 +40,24 @@ pub async fn toggle_app_proxy_rule_direct(rule_id: String) -> CmdResult<AppProxy
 
 #[tauri::command]
 #[specta::specta]
+pub async fn set_app_proxy_rule_target(
+    rule_id: String,
+    mode: AppProxyRuleMode,
+    target_node: Option<String>,
+) -> CmdResult<()> {
+    crate::core::app_proxy::set_rule_target(&rule_id, mode, target_node)
+        .await
+        .stringify_err()
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn get_app_proxy_overlay_state(label: String) -> Option<AppProxyOverlayStateView> {
     crate::core::app_proxy_overlay::current_state_for_label(&label)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_app_proxy_overlay_expanded(label: String, expanded: bool) {
+    crate::core::app_proxy_overlay::set_expanded_for_label(&label, expanded);
 }

@@ -6,6 +6,7 @@ import { debugLog } from '@/utils/debug'
 
 import { commands } from './bindings'
 import type {
+  AppProxyRuleMode,
   ChainAction,
   DownloadEvent,
   JsonValue,
@@ -540,6 +541,21 @@ export async function toggleAppProxyRuleDirect(ruleId: string) {
   return commands.toggleAppProxyRuleDirect(ruleId)
 }
 
+export async function setAppProxyRuleTarget(
+  ruleId: string,
+  mode: AppProxyRuleMode,
+  targetNode?: string | null,
+) {
+  return commands.setAppProxyRuleTarget(ruleId, mode, targetNode ?? null)
+}
+
 export async function getAppProxyOverlayState(label: string) {
   return commands.getAppProxyOverlayState(label)
+}
+
+export async function setAppProxyOverlayExpanded(
+  label: string,
+  expanded: boolean,
+) {
+  return commands.setAppProxyOverlayExpanded(label, expanded)
 }

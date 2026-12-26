@@ -328,6 +328,37 @@ pub(crate) async fn toggle_rule_direct_mode(rule_id: &str) -> Result<AppProxyRul
     Ok(next_mode)
 }
 
+pub(crate) async fn set_rule_target(rule_id: &str, mode: AppProxyRuleMode, target_node: Option<String>) -> Result<()> {
+    let mut settings = Config::verge().await.latest_arc().app_proxy.clone().unwrap_or_default();
+    let Some(rule) = settings.rules.iter_mut().find(|r| r.id == rule_id) else {
+        bail!("App Proxy rule '{rule_id}' not found");
+    };
+    let cleaned_node = target_node
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if mode == AppProxyRuleMode::Node && cleaned_node.is_none() {
+        bail!("Target node is required when switching to node mode");
+    }
+    rule.mode = mode;
+    if matches!(mode, AppProxyRuleMode::Rules | AppProxyRuleMode::Node) {
+        rule.last_proxy_mode = Some(mode);
+    }
+    if mode == AppProxyRuleMode::Node {
+        rule.target_node = cleaned_node;
+    } else if mode == AppProxyRuleMode::Rules {
+        rule.target_node = None;
+    }
+    let patch = crate::config::IVerge {
+        app_proxy: Some(settings),
+        ..Default::default()
+    };
+    crate::feat::patch_verge(&patch, false).await?;
+    crate::core::app_proxy_overlay::notify_refresh();
+    Ok(())
+}
+
 #[cfg(target_os = "windows")]
 pub(crate) fn list_running_processes() -> Result<Vec<RunningProcessInfo>> {
     use std::collections::BTreeMap;

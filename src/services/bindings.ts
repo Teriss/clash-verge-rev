@@ -204,11 +204,23 @@ export const commands = {
     __TAURI_INVOKE<AppProxyRuleMode>('toggle_app_proxy_rule_direct', {
       ruleId,
     }),
+  setAppProxyRuleTarget: (
+    ruleId: string,
+    mode: AppProxyRuleMode,
+    targetNode: string | null,
+  ) =>
+    __TAURI_INVOKE<null>('set_app_proxy_rule_target', {
+      ruleId,
+      mode,
+      targetNode,
+    }),
   getAppProxyOverlayState: (label: string) =>
     __TAURI_INVOKE<AppProxyOverlayStateView_Serialize | null>(
       'get_app_proxy_overlay_state',
       { label },
     ),
+  setAppProxyOverlayExpanded: (label: string, expanded: boolean) =>
+    __TAURI_INVOKE<void>('set_app_proxy_overlay_expanded', { label, expanded }),
 }
 
 /* Types */
@@ -290,6 +302,7 @@ export type AppProxyOverlayStateView_Deserialize = {
   active_connections: number
   background_color: string
   opacity: number
+  pop_direction: string
   theme: string
   locale: string
 }
@@ -306,6 +319,7 @@ export type AppProxyOverlayStateView_Serialize = {
   active_connections: number
   background_color: string
   opacity: number
+  pop_direction: string
   theme: string
   locale: string
 }

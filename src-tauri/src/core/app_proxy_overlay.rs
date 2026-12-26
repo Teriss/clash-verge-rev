@@ -25,8 +25,9 @@ pub(crate) const OVERLAY_WINDOW_LABELS: [&str; MAX_OVERLAY_WINDOWS] = [
     "app-proxy-overlay-5",
 ];
 
-const OVERLAY_LOGICAL_WIDTH: f64 = 324.0;
-const OVERLAY_LOGICAL_HEIGHT: f64 = 46.0;
+const OVERLAY_LOGICAL_WIDTH: f64 = 356.0;
+const OVERLAY_LOGICAL_HEIGHT: f64 = 52.0;
+const OVERLAY_EXPANDED_HEIGHT: f64 = 312.0;
 const OVERLAY_SHADOW_PAD_LOGICAL: f64 = 7.0;
 const EDGE_GAP_LOGICAL: f64 = 4.0;
 const EDGE_ALIGN_INSET_LOGICAL: f64 = 8.0;
@@ -44,6 +45,7 @@ pub struct AppProxyOverlayStateView {
     pub active_connections: u32,
     pub background_color: String,
     pub opacity: u8,
+    pub pop_direction: String,
     pub theme: String,
     pub locale: String,
 }
@@ -321,6 +323,7 @@ struct OverlayManager {
     stopped: AtomicBool,
     notify: Arc<Notify>,
     states: Mutex<HashMap<String, AppProxyOverlayStateView>>,
+    expanded_labels: Mutex<HashSet<String>>,
 }
 
 static OVERLAY_MANAGER: LazyLock<OverlayManager> = LazyLock::new(|| OverlayManager {
@@ -328,6 +331,7 @@ static OVERLAY_MANAGER: LazyLock<OverlayManager> = LazyLock::new(|| OverlayManag
     stopped: AtomicBool::new(false),
     notify: Arc::new(Notify::new()),
     states: Mutex::new(HashMap::new()),
+    expanded_labels: Mutex::new(HashSet::new()),
 });
 
 pub(crate) fn start() {
@@ -368,12 +372,29 @@ pub(crate) fn current_state_for_label(label: &str) -> Option<AppProxyOverlayStat
     OVERLAY_MANAGER.states.lock().get(label).cloned()
 }
 
+pub(crate) fn set_expanded_for_label(label: &str, expanded: bool) {
+    {
+        let mut set = OVERLAY_MANAGER.expanded_labels.lock();
+        if expanded {
+            set.insert(label.to_owned());
+        } else {
+            set.remove(label);
+        }
+    }
+    notify_refresh();
+}
+
+fn is_label_expanded(label: &str) -> bool {
+    OVERLAY_MANAGER.expanded_labels.lock().contains(label)
+}
+
 fn set_state_for_label(label: &str, state: AppProxyOverlayStateView) {
     OVERLAY_MANAGER.states.lock().insert(label.to_owned(), state);
 }
 
 fn clear_state_for_label(label: &str) {
     OVERLAY_MANAGER.states.lock().remove(label);
+    OVERLAY_MANAGER.expanded_labels.lock().remove(label);
 }
 
 #[cfg(target_os = "windows")]
@@ -395,7 +416,8 @@ mod win32 {
         EnumChildWindows, EnumWindows, GA_ROOTOWNER, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW,
         GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOP,
         HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
-        SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST,
     };
     use windows_sys::core::BOOL;
 
@@ -413,6 +435,8 @@ mod win32 {
         overlay_y: i32,
         overlay_w: i32,
         overlay_h: i32,
+        expanded_h: i32,
+        pop_up: bool,
         force_topmost: bool,
     }
 
@@ -421,6 +445,7 @@ mod win32 {
         target_hwnd: Option<isize>,
         overlay_hwnd: Option<isize>,
         visible: bool,
+        expanded: bool,
         last_rect: Option<(i32, i32, i32, i32)>,
         last_emitted: Option<AppProxyOverlayStateView>,
     }
@@ -657,7 +682,9 @@ mod win32 {
         let dpi_scale = get_window_dpi_scale(hwnd);
         let ow = (OVERLAY_LOGICAL_WIDTH * dpi_scale).round() as i32;
         let oh = (OVERLAY_LOGICAL_HEIGHT * dpi_scale).round() as i32;
+        let expanded_h = (OVERLAY_EXPANDED_HEIGHT * dpi_scale).round() as i32;
         let (ox, oy) = compute_overlay_origin(rect, bounds, ow, oh, dpi_scale, position);
+        let pop_up = oy + expanded_h > bounds.bottom && oy - (expanded_h - oh) >= bounds.top - 12;
         Some(TrackedWindow {
             hwnd: hwnd as isize,
             rule_id: rule.id.clone(),
@@ -666,6 +693,8 @@ mod win32 {
             overlay_y: oy,
             overlay_w: ow,
             overlay_h: oh,
+            expanded_h,
+            pop_up,
             force_topmost: force_topmost || is_topmost(hwnd),
         })
     }
@@ -813,19 +842,31 @@ mod win32 {
         results
     }
 
-    fn apply_overlay_ex_style(hwnd: HWND) {
+    fn apply_overlay_ex_style(hwnd: HWND, interactive: bool) {
         unsafe {
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            let desired = ex | (WS_EX_NOACTIVATE as isize) | (WS_EX_TOOLWINDOW as isize);
+            let desired = if interactive {
+                (ex | (WS_EX_TOOLWINDOW as isize)) & !(WS_EX_NOACTIVATE as isize)
+            } else {
+                ex | (WS_EX_NOACTIVATE as isize) | (WS_EX_TOOLWINDOW as isize)
+            };
             if desired != ex {
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired);
             }
         }
     }
 
-    fn position_overlay_hwnd(overlay_hwnd: HWND, tracked: &TrackedWindow) {
+    fn position_overlay_hwnd(
+        overlay_hwnd: HWND,
+        tracked: &TrackedWindow,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        force_topmost: bool,
+    ) {
         let target_hwnd = tracked.hwnd as HWND;
-        let (insert_after, mut flags) = if tracked.force_topmost {
+        let (insert_after, mut flags) = if force_topmost {
             (HWND_TOPMOST, SWP_NOACTIVATE | SWP_SHOWWINDOW)
         } else {
             let prev = unsafe { GetWindow(target_hwnd, GW_HWNDPREV) };
@@ -838,21 +879,13 @@ mod win32 {
             }
         };
 
-        if !tracked.force_topmost && is_topmost(overlay_hwnd) {
+        if !force_topmost && is_topmost(overlay_hwnd) {
             // Demote from topmost back into the normal z-order band when switching modes.
             flags &= !SWP_NOZORDER;
         }
 
         unsafe {
-            SetWindowPos(
-                overlay_hwnd,
-                insert_after,
-                tracked.overlay_x,
-                tracked.overlay_y,
-                tracked.overlay_w,
-                tracked.overlay_h,
-                flags,
-            );
+            SetWindowPos(overlay_hwnd, insert_after, x, y, w, h, flags);
         }
     }
 
@@ -862,10 +895,14 @@ mod win32 {
         }
     }
 
-    fn ensure_overlay_window(app_handle: &AppHandle, label: &str) -> Option<(tauri::WebviewWindow, isize)> {
+    fn ensure_overlay_window(
+        app_handle: &AppHandle,
+        label: &str,
+        interactive: bool,
+    ) -> Option<(tauri::WebviewWindow, isize)> {
         if let Some(existing) = app_handle.get_webview_window(label) {
             let hwnd = existing.hwnd().ok()?.0 as isize;
-            apply_overlay_ex_style(hwnd as HWND);
+            apply_overlay_ex_style(hwnd as HWND, interactive);
             return Some((existing, hwnd));
         }
 
@@ -886,7 +923,7 @@ mod win32 {
         match built {
             Ok(window) => {
                 let hwnd = window.hwnd().ok()?.0 as isize;
-                apply_overlay_ex_style(hwnd as HWND);
+                apply_overlay_ex_style(hwnd as HWND, interactive);
                 Some((window, hwnd))
             }
             Err(err) => {
@@ -904,6 +941,7 @@ mod win32 {
                 hide_overlay_hwnd(hwnd as HWND);
             }
             slot.visible = false;
+            slot.expanded = false;
             slot.target_hwnd = None;
             slot.last_rect = None;
             slot.last_emitted = None;
@@ -954,6 +992,7 @@ mod win32 {
                     hide_overlay_hwnd(overlay_hwnd as HWND);
                 }
                 slot.visible = false;
+                slot.expanded = false;
                 slot.target_hwnd = None;
                 slot.last_rect = None;
                 slot.last_emitted = None;
@@ -972,7 +1011,8 @@ mod win32 {
             };
 
             let label = OVERLAY_WINDOW_LABELS[slot_idx];
-            let Some((_, overlay_hwnd)) = ensure_overlay_window(app_handle, label) else {
+            let expanded = is_label_expanded(label);
+            let Some((_, overlay_hwnd)) = ensure_overlay_window(app_handle, label, expanded) else {
                 continue;
             };
 
@@ -980,10 +1020,43 @@ mod win32 {
             slot.target_hwnd = Some(target.hwnd);
             slot.overlay_hwnd = Some(overlay_hwnd);
 
-            let rect_tuple = (target.overlay_x, target.overlay_y, target.overlay_w, target.overlay_h);
-            if !slot.visible || slot.last_rect != Some(rect_tuple) || !target.force_topmost {
-                position_overlay_hwnd(overlay_hwnd as HWND, target);
+            let (draw_x, draw_y, draw_w, draw_h) = if expanded {
+                let y = if target.pop_up {
+                    target.overlay_y - (target.expanded_h - target.overlay_h)
+                } else {
+                    target.overlay_y
+                };
+                (target.overlay_x, y, target.overlay_w, target.expanded_h)
+            } else {
+                (target.overlay_x, target.overlay_y, target.overlay_w, target.overlay_h)
+            };
+
+            let effective_topmost = target.force_topmost || expanded;
+            let rect_tuple = (draw_x, draw_y, draw_w, draw_h);
+            let was_expanded = slot.expanded;
+            if !slot.visible || was_expanded != expanded || slot.last_rect != Some(rect_tuple) || !effective_topmost {
+                position_overlay_hwnd(
+                    overlay_hwnd as HWND,
+                    target,
+                    draw_x,
+                    draw_y,
+                    draw_w,
+                    draw_h,
+                    effective_topmost,
+                );
+                if !was_expanded && expanded {
+                    unsafe {
+                        SetForegroundWindow(overlay_hwnd as HWND);
+                    }
+                } else if was_expanded && !expanded {
+                    unsafe {
+                        if GetForegroundWindow() == overlay_hwnd as HWND {
+                            SetForegroundWindow(target.hwnd as HWND);
+                        }
+                    }
+                }
                 slot.visible = true;
+                slot.expanded = expanded;
                 slot.last_rect = Some(rect_tuple);
             }
 
@@ -1001,6 +1074,11 @@ mod win32 {
                     active_connections: stats.active_connections,
                     background_color: background_color.to_owned(),
                     opacity,
+                    pop_direction: if target.pop_up {
+                        "up".to_owned()
+                    } else {
+                        "down".to_owned()
+                    },
                     theme: theme.to_owned(),
                     locale: locale.to_owned(),
                 };
