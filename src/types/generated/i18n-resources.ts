@@ -3,6 +3,111 @@
 
 export interface TranslationResources {
   translation: {
+    app_proxy: {
+      page: {
+        actions: {
+          addRule: string
+          browseExe: string
+          cancel: string
+          delete: string
+          edit: string
+          moveDown: string
+          moveUp: string
+          pickProcess: string
+          save: string
+        }
+        dialog: {
+          addTitle: string
+          advanced: string
+          builtinSection: string
+          editTitle: string
+          groupSection: string
+          localhostViaProxy: string
+          nodeSection: string
+          note: string
+          processName: string
+          protocol: string
+          routeMode: string
+          targetDomains: string
+          targetHosts: string
+          targetNode: string
+          targetNodePlaceholder: string
+          targetPorts: string
+        }
+        feedback: {
+          nodeRequired: string
+          processRequired: string
+          saved: string
+          serviceInstalled: string
+          synced: string
+        }
+        flows: {
+          age: string
+          destination: string
+          process: string
+          protocol: string
+          traffic: string
+        }
+        modes: {
+          block: string
+          direct: string
+          node: string
+          rules: string
+        }
+        picker: {
+          add: string
+          empty: string
+          searchPlaceholder: string
+          title: string
+        }
+        protocols: {
+          both: string
+          tcp: string
+          udp: string
+        }
+        status: {
+          activeRules: string
+          basePort: string
+          dllMissing: string
+          masterDesc: string
+          masterSwitch: string
+          mixedPort: string
+          pinnedPorts: string
+          refresh: string
+          reinstallService: string
+          running: string
+          saveSettings: string
+          sendDomain: string
+          sendDomainDesc: string
+          serviceRequired: string
+          serviceUpgradeRequired: string
+          stopped: string
+          syncNow: string
+          unsupportedPlatform: string
+        }
+        subtitle: string
+        table: {
+          actions: string
+          allTraffic: string
+          defaultPortLabel: string
+          emptyFlows: string
+          emptyRules: string
+          enabled: string
+          fallbackWarning: string
+          filters: string
+          pinnedPortLabel: string
+          port: string
+          process: string
+          protocol: string
+          route: string
+        }
+        tabs: {
+          flows: string
+          rules: string
+        }
+        title: string
+      }
+    }
     connections: {
       components: {
         actions: {
@@ -244,6 +349,7 @@ export interface TranslationResources {
             unlock: string
           }
           tabs: {
+            appProxy: string
             connections: string
             home: string
             logs: string

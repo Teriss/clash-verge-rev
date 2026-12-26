@@ -69,6 +69,9 @@ pub struct IVerge {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tailscale: Option<super::tailscale::TailscaleSettings>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_proxy: Option<super::app_proxy::AppProxySettings>,
+
     pub enable_auto_launch: Option<bool>,
 
     pub enable_silent_start: Option<bool>,
@@ -451,6 +454,7 @@ impl IVerge {
             settings.auth_key = None;
             self.tailscale = Some(settings);
         }
+        patch_opt_field!(self, patch, app_proxy);
         patch_opt_field!(self, patch, enable_auto_launch);
         patch_opt_field!(self, patch, enable_silent_start);
         patch_opt_field!(self, patch, enable_hover_jump_navigator);

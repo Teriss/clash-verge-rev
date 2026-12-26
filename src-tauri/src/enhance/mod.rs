@@ -1,3 +1,4 @@
+pub(crate) mod app_proxy;
 mod chain;
 pub(crate) mod proxy_chain;
 mod tailscale;
@@ -27,6 +28,7 @@ struct ConfigValues {
     render: RenderSettings,
     dns_settings: ProfileDnsSettings,
     tailscale: Option<crate::config::tailscale::TailscaleSettings>,
+    app_proxy: Option<crate::config::app_proxy::AppProxySettings>,
 }
 
 async fn load_optional_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
@@ -54,6 +56,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     let enable_external_controller = enable_external_controller.unwrap_or(false);
     let dns_settings = verge_arc.dns_settings_for(profile_uid);
     let tailscale = verge_arc.tailscale.clone().filter(|settings| settings.enabled);
+    let app_proxy = verge_arc.app_proxy.clone().filter(|settings| settings.enabled);
 
     let (enable_tun, enable_builtin, socks_enabled, http_enabled) = (
         enable_tun_mode.unwrap_or(false),
@@ -87,6 +90,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
         },
         dns_settings,
         tailscale,
+        app_proxy,
     }
 }
 
@@ -213,6 +217,7 @@ pub async fn render_runtime_config(
     if let Some(network) = settings.tailscale {
         tailscale::apply(&mut config, &network, prepend_end)?;
     }
+    app_proxy::apply(&mut config, settings.app_proxy.as_ref())?;
     notify_discarded_keys(discarded_keys);
 
     Ok((config, exists_keys, logs, dns_override))

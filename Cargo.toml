@@ -19,6 +19,7 @@ members = [
   "crates/clash-verge-backup-archive",
   "crates/clash-verge-network",
 ]
+exclude = ["vendor/clash-verge-service-ipc"]
 resolver = "2"
 
 [profile.release]

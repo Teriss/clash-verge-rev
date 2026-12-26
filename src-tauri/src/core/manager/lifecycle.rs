@@ -608,6 +608,8 @@ impl CoreManager {
                     .context(SysproxyFailure::CoreNotReady),
             );
         }
+        #[cfg(target_os = "windows")]
+        crate::core::app_proxy::sync_best_effort().await;
         Handle::refresh_verge();
         crate::core::notification::retire_sidecar_failure();
         Ok(())

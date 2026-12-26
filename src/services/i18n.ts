@@ -106,6 +106,7 @@ const STARTUP_LANGUAGE_SECTIONS = [
   'proxies',
   'tests',
   'rules',
+  'app_proxy',
   'connections',
   'logs',
 ] as const

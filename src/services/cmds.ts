@@ -29,6 +29,14 @@ export type {
   ListenerTransport,
   ListenerProbe,
   UnlockItem,
+  AppProxyFlowView,
+  AppProxyNodeBinding,
+  AppProxyProtocol,
+  AppProxyRule_Serialize as AppProxyRule,
+  AppProxyRuleMode,
+  AppProxySettings_Serialize as AppProxySettings,
+  AppProxyStatusView,
+  RunningProcessInfo,
 } from './bindings'
 
 export async function copyClashEnv() {
@@ -510,4 +518,20 @@ export async function checkMediaUnlock(onComplete: Channel<UnlockItem>) {
 
 export async function checkMediaUnlockItem(name: string) {
   return commands.checkMediaUnlockItem(name)
+}
+
+export async function getAppProxyStatus() {
+  return commands.getAppProxyStatus()
+}
+
+export async function getAppProxyFlows() {
+  return commands.getAppProxyFlows()
+}
+
+export async function syncAppProxy() {
+  return commands.syncAppProxy()
+}
+
+export async function listRunningProcesses() {
+  return commands.listRunningProcesses()
 }

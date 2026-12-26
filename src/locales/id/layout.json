@@ -7,6 +7,7 @@
         "profiles": "Profil",
         "connections": "Koneksi",
         "rules": "Aturan",
+        "appProxy": "App Proxy",
         "logs": "Log",
         "unlock": "Test",
         "settings": "Pengaturan"

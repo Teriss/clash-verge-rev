@@ -1,0 +1,4 @@
+[submodule "vendor/clash-verge-service-ipc"]
+	path = vendor/clash-verge-service-ipc
+	url = https://github.com/Teriss/clash-verge-service-ipc.git
+	branch = feat/proxybridge

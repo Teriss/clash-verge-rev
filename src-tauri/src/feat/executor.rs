@@ -51,6 +51,9 @@ async fn ensure_effect(
         Effect::ClashConfig => {
             manager.update_config_in_patch(update, patch.tailscale.as_ref()).await?;
         }
+        Effect::AppProxy => {
+            crate::core::app_proxy::sync_strict().await?;
+        }
         Effect::Autostart => autostart::update_launch().await?,
         Effect::Language => {
             if let Some(language) = &patch.language {

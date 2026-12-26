@@ -367,6 +367,8 @@ impl CoreManager {
             let _lifecycle = self.lifecycle_lock.lock().await;
             crate::utils::resolve::dns::sync_public_dns().await;
         }
+        #[cfg(target_os = "windows")]
+        crate::core::app_proxy::sync_best_effort().await;
         Ok(ValidationOutcome::Valid)
     }
 

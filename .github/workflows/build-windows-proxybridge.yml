@@ -1,0 +1,217 @@
+name: Build Windows (ProxyBridge)
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish artifacts as a GitHub Release (prerelease)'
+        type: boolean
+        default: false
+      release_tag:
+        description: 'Release tag when create_release is enabled (defaults to proxybridge-<short-sha>)'
+        type: string
+        default: ''
+  push:
+    tags:
+      - 'v*-proxybridge*'
+
+permissions:
+  contents: write
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: short
+  NODE_OPTIONS: '--max-old-space-size=4096'
+  PROXYBRIDGE_REPO: 'https://github.com/InterceptSuite/ProxyBridge.git'
+  PROXYBRIDGE_COMMIT: '27e192086903b92b625e23b82b52b3791b26968a'
+  WINDIVERT_VERSION: '2.2.2-A'
+
+concurrency:
+  group: '${{ github.workflow }} - ${{ github.ref }}'
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build Windows x64 (NSIS + ProxyBridge)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository (with service submodule)
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.101.0'
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: 'v1-proxybridge-rust'
+          workspaces: |
+            . -> target
+            vendor/clash-verge-service-ipc -> target/bundled-service
+          cache-all-crates: true
+          cache-workspace-crates: true
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6.1.1
+        with:
+          run_install: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+          cache: 'pnpm'
+
+      - name: Download WinDivert and build ProxyBridgeCore.dll (x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $winDivertRoot = Join-Path $env:RUNNER_TEMP "WinDivert-$env:WINDIVERT_VERSION"
+          $winDivertZip = Join-Path $env:RUNNER_TEMP "WinDivert-$env:WINDIVERT_VERSION.zip"
+          $winDivertUrl = "https://github.com/basil00/WinDivert/releases/download/v$env:WINDIVERT_VERSION/WinDivert-$env:WINDIVERT_VERSION.zip"
+
+          Write-Host "Downloading WinDivert from $winDivertUrl ..."
+          Invoke-WebRequest -Uri $winDivertUrl -OutFile $winDivertZip
+          Expand-Archive -Path $winDivertZip -DestinationPath $env:RUNNER_TEMP -Force
+
+          if (-not (Test-Path "$winDivertRoot\x64\WinDivert.lib")) {
+            throw "WinDivert x64 files not found under $winDivertRoot"
+          }
+
+          $pbDir = Join-Path $env:RUNNER_TEMP "ProxyBridge"
+          if (Test-Path $pbDir) { Remove-Item $pbDir -Recurse -Force }
+          git init $pbDir
+          git -C $pbDir remote add origin $env:PROXYBRIDGE_REPO
+          git -C $pbDir fetch --depth 1 origin $env:PROXYBRIDGE_COMMIT
+          git -C $pbDir checkout FETCH_HEAD
+
+          $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) {
+            throw "Visual Studio C++ build tools not found"
+          }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+
+          Push-Location "$pbDir\Windows"
+          try {
+            $sources = @(
+              "src\ProxyBridge.c",
+              "src\pb_util.c",
+              "src\pb_process.c",
+              "src\pb_rules.c",
+              "src\pb_proxy.c",
+              "src\pb_dns.c",
+              "src\pb_socks5.c",
+              "src\pb_http.c",
+              "src\pb_conntrack.c",
+              "src\pb_relay.c",
+              "src\pb_udp.c",
+              "src\pb_sockmap.c"
+            ) -join ' '
+
+            $clArgs = "/nologo /O2 /Ot /GL /Gy /W4 /wd4100 /wd4189 /wd4267 /wd4244 /wd4996 " +
+                      "/D_CRT_SECURE_NO_WARNINGS /D_WINSOCK_DEPRECATED_NO_WARNINGS /DPROXYBRIDGE_EXPORTS /DNDEBUG " +
+                      "/arch:SSE2 /fp:fast /GS /guard:cf /Qpar " +
+                      "/I`"$winDivertRoot\include`" " +
+                      "$sources src\core.res /LD " +
+                      "/link /LTCG /OPT:REF /OPT:ICF /RELEASE /DYNAMICBASE /NXCOMPAT " +
+                      "/LIBPATH:`"$winDivertRoot\x64`" " +
+                      "WinDivert.lib ws2_32.lib iphlpapi.lib /OUT:ProxyBridgeCore.dll"
+
+            $cmd = "`"$vcvars`" x64 >nul && rc /nologo /fo src\core.res src\core.rc && cl.exe $clArgs"
+            cmd /c $cmd
+            if ($LASTEXITCODE -ne 0) {
+              throw "MSVC compilation of ProxyBridgeCore.dll failed with exit code $LASTEXITCODE"
+            }
+          } finally {
+            Pop-Location
+          }
+
+          $resDir = Join-Path $env:GITHUB_WORKSPACE "src-tauri\resources"
+          New-Item -ItemType Directory -Force $resDir | Out-Null
+          Copy-Item "$pbDir\Windows\ProxyBridgeCore.dll" $resDir -Force
+          Copy-Item "$winDivertRoot\x64\WinDivert.dll" $resDir -Force
+          Copy-Item "$winDivertRoot\x64\WinDivert64.sys" $resDir -Force
+
+      - name: Install frontend dependencies and run prebuild
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pnpm install --frozen-lockfile
+          pnpm run prebuild x86_64-pc-windows-msvc
+
+      - name: Verify bundled Windows resources
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $required = @(
+            'src-tauri/sidecar/verge-mihomo-x86_64-pc-windows-msvc.exe',
+            'src-tauri/packages/windows/core-hashes.nsh',
+            'src-tauri/resources/ProxyBridgeCore.dll',
+            'src-tauri/resources/WinDivert.dll',
+            'src-tauri/resources/WinDivert64.sys',
+            'src-tauri/resources/clash-verge-service.exe',
+            'src-tauri/resources/clash-verge-service-install.exe',
+            'src-tauri/resources/clash-verge-service-uninstall.exe',
+            'src-tauri/resources/Country.mmdb',
+            'src-tauri/resources/ASN.mmdb',
+            'src-tauri/resources/geosite.dat',
+            'src-tauri/resources/geoip.dat',
+            'src-tauri/resources/enableLoopback.exe'
+          )
+          foreach ($item in $required) {
+            if (-not (Test-Path $item)) {
+              throw "Missing required resource: $item"
+            }
+          }
+          Get-ChildItem src-tauri/resources | Format-Table Name,Length -AutoSize
+
+      - name: Run frontend and backend checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pnpm run typecheck
+          pnpm run lint
+          pnpm run arch:check
+          cargo test -p clash-verge --features headless app_proxy
+
+      - name: Build Tauri Windows NSIS bundle
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrEmpty($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            $cfg = Join-Path $env:RUNNER_TEMP 'tauri-nosign.json'
+            Set-Content -Path $cfg -Value '{"bundle":{"createUpdaterArtifacts":false}}' -Encoding utf8
+            pnpm exec tauri build --target x86_64-pc-windows-msvc --config $cfg
+          } else {
+            pnpm exec tauri build --target x86_64-pc-windows-msvc
+          }
+
+      - name: Upload Windows build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: clash-verge-proxybridge-windows-x64
+          path: |
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            target/x86_64-pc-windows-msvc/release/clash-verge.exe
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || (inputs.release_tag != '' && inputs.release_tag || format('proxybridge-{0}', github.sha)) }}
+          name: 'Clash Verge Rev + ProxyBridge (Windows x64)'
+          prerelease: true
+          generate_release_notes: true
+          files: |
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe

@@ -7,6 +7,7 @@
         "profiles": "Cấu hình",
         "connections": "Kết nối",
         "rules": "Quy tắc",
+        "appProxy": "App Proxy",
         "logs": "Nhật ký",
         "unlock": "Kiểm tra",
         "settings": "Cài đặt"

@@ -88,6 +88,7 @@ pub fn proxy_aware_error(error: &anyhow::Error) -> CommandFailure {
 }
 
 pub mod app;
+pub mod app_proxy;
 pub mod backup;
 pub mod clash;
 pub mod lightweight;
@@ -106,6 +107,7 @@ pub mod verge;
 pub mod webdav;
 
 pub use app::*;
+pub use app_proxy::*;
 pub use backup::*;
 pub use clash::*;
 pub use lightweight::*;

@@ -192,9 +192,139 @@ export const commands = {
     }),
   checkMediaUnlockItem: (name: string) =>
     __TAURI_INVOKE<UnlockItem_Serialize>('check_media_unlock_item', { name }),
+  getAppProxyStatus: () =>
+    __TAURI_INVOKE<AppProxyStatusView_Serialize>('get_app_proxy_status'),
+  getAppProxyFlows: () =>
+    __TAURI_INVOKE<AppProxyFlowView[]>('get_app_proxy_flows'),
+  syncAppProxy: () =>
+    __TAURI_INVOKE<AppProxyStatusView_Serialize>('sync_app_proxy'),
+  listRunningProcesses: () =>
+    __TAURI_INVOKE<RunningProcessInfo_Serialize[]>('list_running_processes'),
 }
 
 /* Types */
+export type AppProxyFlowView = {
+  id: string
+  pid: number
+  proxy_config_id: number
+  rule_id: number
+  age_ms: number
+  sent: number | null
+  received: number | null
+  port: number
+  is_udp: boolean
+  is_ipv6: boolean
+  process_name: string
+  host: string
+}
+
+export type AppProxyNodeBinding = {
+  node: string
+  listener_name: string
+  port: number
+  fallback_to_rules: boolean
+}
+
+export type AppProxyProtocol = 'tcp' | 'udp' | 'both'
+
+export type AppProxyRule = AppProxyRule_Serialize | AppProxyRule_Deserialize
+
+export type AppProxyRuleMode =
+  /**  Route through Clash default rules (mixed-port). */
+  | 'rules'
+  /**  Pin directly to a specific Mihomo proxy node or proxy group via a dedicated listener. */
+  | 'node'
+  /**  Bypass Clash completely (DIRECT). */
+  | 'direct'
+  /**  Block connections from this application (BLOCK). */
+  | 'block'
+
+export type AppProxyRule_Deserialize = {
+  id?: string
+  /**  Executable image name or wildcard supported by ProxyBridge (e.g. `chrome.exe`, `git.exe`). */
+  process_name?: string
+  enabled?: boolean
+  mode?: AppProxyRuleMode
+  /**  Target Mihomo proxy node or proxy group name when `mode == AppProxyRuleMode::Node`. */
+  target_node?: string | null
+  protocol?: AppProxyProtocol
+  target_hosts?: string | null
+  target_ports?: string | null
+  target_domains?: string | null
+  localhost_via_proxy?: boolean
+  note?: string | null
+}
+
+export type AppProxyRule_Serialize = {
+  id: string
+  /**  Executable image name or wildcard supported by ProxyBridge (e.g. `chrome.exe`, `git.exe`). */
+  process_name: string
+  enabled: boolean
+  mode: AppProxyRuleMode
+  /**  Target Mihomo proxy node or proxy group name when `mode == AppProxyRuleMode::Node`. */
+  target_node?: string
+  protocol: AppProxyProtocol
+  target_hosts?: string
+  target_ports?: string
+  target_domains?: string
+  localhost_via_proxy: boolean
+  note?: string
+}
+
+export type AppProxySettings =
+  | AppProxySettings_Serialize
+  | AppProxySettings_Deserialize
+
+export type AppProxySettings_Deserialize = {
+  enabled?: boolean
+  /**  Starting local loopback port for dedicated per-node Mihomo listeners. */
+  listener_base_port?: number
+  /**  Forward DNS-snooped hostnames to Clash (SOCKS5h) so Clash domain rules & Fake-IP apply. */
+  send_domain_to_proxy?: boolean
+  rules?: AppProxyRule_Deserialize[]
+}
+
+export type AppProxySettings_Serialize = {
+  enabled: boolean
+  /**  Starting local loopback port for dedicated per-node Mihomo listeners. */
+  listener_base_port: number
+  /**  Forward DNS-snooped hostnames to Clash (SOCKS5h) so Clash domain rules & Fake-IP apply. */
+  send_domain_to_proxy: boolean
+  rules: AppProxyRule_Serialize[]
+}
+
+export type AppProxyStatusView =
+  | AppProxyStatusView_Serialize
+  | AppProxyStatusView_Deserialize
+
+export type AppProxyStatusView_Deserialize = {
+  supported_platform: boolean
+  service_running: boolean
+  service_supports_app_proxy: boolean
+  dll_available: boolean
+  running: boolean
+  enabled: boolean
+  active_endpoints: number
+  active_rules: number
+  mixed_port: number
+  bindings: AppProxyNodeBinding[]
+  last_error?: string | null
+}
+
+export type AppProxyStatusView_Serialize = {
+  supported_platform: boolean
+  service_running: boolean
+  service_supports_app_proxy: boolean
+  dll_available: boolean
+  running: boolean
+  enabled: boolean
+  active_endpoints: number
+  active_rules: number
+  mixed_port: number
+  bindings: AppProxyNodeBinding[]
+  last_error: string | null
+}
+
 export type AutoProxy = {
   enable: boolean
   url: string
@@ -408,6 +538,7 @@ export type IVerge_Deserialize = {
   tun_tray_icon?: boolean | null
   enable_tun_mode?: boolean | null
   tailscale?: TailscaleSettings_Deserialize | null
+  app_proxy?: AppProxySettings_Deserialize | null
   enable_auto_launch?: boolean | null
   enable_silent_start?: boolean | null
   enable_system_proxy?: boolean | null
@@ -495,6 +626,7 @@ export type IVerge_Serialize = {
   tun_tray_icon: boolean | null
   enable_tun_mode: boolean | null
   tailscale?: TailscaleSettings_Serialize
+  app_proxy?: AppProxySettings_Serialize
   enable_auto_launch: boolean | null
   enable_silent_start: boolean | null
   enable_system_proxy: boolean | null
@@ -1034,6 +1166,22 @@ export type RunStateView_Serialize = {
 }
 
 export type RunningMode = 'Service' | 'Sidecar' | 'NotRunning'
+
+export type RunningProcessInfo =
+  | RunningProcessInfo_Serialize
+  | RunningProcessInfo_Deserialize
+
+export type RunningProcessInfo_Deserialize = {
+  name: string
+  path?: string | null
+  pid: number
+}
+
+export type RunningProcessInfo_Serialize = {
+  name: string
+  path: string | null
+  pid: number
+}
 
 export type RuntimeLogs = { [key in string]: [string, string][] }
 

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 pub(super) enum Effect {
     RestartCore,
     ClashConfig,
+    AppProxy,
     Autostart,
     Language,
     SystemProxy,
@@ -85,6 +86,7 @@ verge_registry! {
     tun_tray_icon => [TrayIcon];
     enable_tun_mode => Tun;
     tailscale => [ClashConfig];
+    app_proxy => [ClashConfig, AppProxy];
     enable_auto_launch => [Autostart];
     enable_silent_start => NoEffect;
     enable_system_proxy => [SystemProxy, TrayMenu, TrayTooltip, TrayIcon];

@@ -26,9 +26,10 @@ use clash_verge_runtime_bundle::{
     remote_providers_of,
 };
 use clash_verge_service_ipc::{
-    MacosProxyConfig, OwnerCredentials, OwnerIdentity, OwnerSessionProof, ProtocolInfo, ProxyApplyOutcome,
-    RemoteProvider, RuntimeAsset, RuntimeBundle, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode,
-    ServiceStatusSnapshot, StageRuntimeOutcome, StartClashRequest, WriterConfig,
+    AppProxyFlow, AppProxyStatus, AppProxySyncRequest, MacosProxyConfig, OwnerCredentials, OwnerIdentity,
+    OwnerSessionProof, ProtocolInfo, ProxyApplyOutcome, RemoteProvider, RuntimeAsset, RuntimeBundle,
+    RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode, ServiceStatusSnapshot, StageRuntimeOutcome,
+    StartClashRequest, WriterConfig,
 };
 use clash_verge_task::scheduled_task::{self, Mailbox, Next, ScheduledTask};
 use clash_verge_task::watch_task;
@@ -108,6 +109,7 @@ struct ActiveServiceSession {
     supports_runtime_staging: bool,
     supports_runtime_file_read: bool,
     supports_runtime_geo_read: bool,
+    supports_app_proxy: bool,
 }
 
 fn generate_service_session_token() -> Result<String> {
@@ -152,6 +154,13 @@ fn active_service_supports_runtime_geo_read() -> bool {
         .is_some_and(|session| session.supports_runtime_geo_read)
 }
 
+pub(crate) fn active_service_supports_app_proxy() -> bool {
+    ACTIVE_SERVICE_SESSION
+        .lock()
+        .as_ref()
+        .is_some_and(|session| session.supports_app_proxy)
+}
+
 pub(crate) fn clear_active_service_session() {
     ACTIVE_SERVICE_SESSION.lock().take();
 }
@@ -161,6 +170,7 @@ struct ServiceCapabilities {
     runtime_staging: bool,
     runtime_file_read: bool,
     runtime_geo_read: bool,
+    app_proxy: bool,
 }
 
 impl ServiceCapabilities {
@@ -169,6 +179,7 @@ impl ServiceCapabilities {
             runtime_staging: info.supports_runtime_staging(),
             runtime_file_read: info.supports_runtime_file_read(),
             runtime_geo_read: info.supports_runtime_geo_read(),
+            app_proxy: info.supports_app_proxy(),
         }
     }
 }
@@ -767,6 +778,7 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
         supports_runtime_staging: capabilities.runtime_staging,
         supports_runtime_file_read: capabilities.runtime_file_read,
         supports_runtime_geo_read: capabilities.runtime_geo_read,
+        supports_app_proxy: capabilities.app_proxy,
     });
 
     // PAC follows the Running Mode; the caller opens it via `core_started(Service)`.
@@ -1443,6 +1455,52 @@ pub(super) async fn set_system_proxy_by_service_with_session(
         bail!(response.message);
     }
     response.data.context("Clash Verge Service 未返回系统代理结果")
+}
+
+pub(crate) async fn sync_app_proxy_by_service(request: &AppProxySyncRequest) -> Result<AppProxyStatus> {
+    let session = active_service_session()?;
+    let credentials = current_owner_credentials()?;
+    let response = clash_verge_service_ipc::sync_app_proxy(&credentials, &session, request)
+        .await
+        .context("无法连接到 Clash Verge Service")?;
+    if response.code > 0 {
+        bail!(response.message);
+    }
+    response.data.context("Clash Verge Service 未返回应用代理状态")
+}
+
+pub(crate) async fn stop_app_proxy_by_service() -> Result<AppProxyStatus> {
+    let session = active_service_session()?;
+    let credentials = current_owner_credentials()?;
+    let response = clash_verge_service_ipc::stop_app_proxy(&credentials, &session)
+        .await
+        .context("无法连接到 Clash Verge Service")?;
+    if response.code > 0 {
+        bail!(response.message);
+    }
+    response.data.context("Clash Verge Service 未返回应用代理状态")
+}
+
+pub(crate) async fn get_app_proxy_status_by_service() -> Result<AppProxyStatus> {
+    let credentials = current_owner_credentials()?;
+    let response = clash_verge_service_ipc::get_app_proxy_status(&credentials)
+        .await
+        .context("无法连接到 Clash Verge Service")?;
+    if response.code > 0 {
+        bail!(response.message);
+    }
+    response.data.context("Clash Verge Service 未返回应用代理状态")
+}
+
+pub(crate) async fn get_app_proxy_flows_by_service() -> Result<Vec<AppProxyFlow>> {
+    let credentials = current_owner_credentials()?;
+    let response = clash_verge_service_ipc::get_app_proxy_flows(&credentials)
+        .await
+        .context("无法连接到 Clash Verge Service")?;
+    if response.code > 0 {
+        bail!(response.message);
+    }
+    response.data.context("Clash Verge Service 未返回应用代理连接列表")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
