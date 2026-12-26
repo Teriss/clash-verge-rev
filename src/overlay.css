@@ -20,11 +20,11 @@ body,
 .hud-shell {
   width: 100%;
   height: 100%;
-  padding: 7px;
+  padding: 5px;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 5px;
   background: transparent;
 }
 
@@ -34,13 +34,13 @@ body,
 
 .hud-capsule {
   width: 100%;
-  height: 38px;
+  height: 28px;
   flex-shrink: 0;
   border-radius: 9999px;
-  padding: 0 5px 0 6px;
+  padding: 0 4px 0 5px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   transition:
@@ -70,22 +70,22 @@ body,
 }
 
 .hud-node-btn {
-  height: 26px;
-  max-width: 112px;
-  padding: 0 8px 0 7px;
+  height: 20px;
+  max-width: 96px;
+  padding: 0 6px 0 5px;
   border-radius: 9999px;
   border: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: inherit;
   background: transparent;
   cursor: pointer;
-  flex-shrink: 1;
-  min-width: 58px;
+  flex-shrink: 0;
+  min-width: 50px;
   outline: none;
   transition: background-color 0.15s ease;
 }
@@ -163,23 +163,24 @@ body,
 }
 
 .hud-traffic {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  margin-left: auto;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.hud-metric-col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  line-height: 1.15;
-  min-width: 62px;
+.hud-metric-inline {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  line-height: 1;
 }
 
-.hud-rate-row {
+.hud-rate-val {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -187,10 +188,10 @@ body,
   font-weight: 600;
 }
 
-.hud-total-row {
+.hud-total-val {
   font-size: 9.5px;
   font-weight: 500;
-  opacity: 0.62;
+  opacity: 0.58;
 }
 
 .hud-shell.surface-light .hud-arrow-up {
@@ -219,7 +220,7 @@ body,
 
 .hud-divider {
   width: 1px;
-  height: 18px;
+  height: 14px;
   flex-shrink: 0;
 }
 
@@ -232,14 +233,14 @@ body,
 }
 
 .hud-toggle-btn {
-  height: 26px;
-  padding: 0 9px;
+  height: 20px;
+  padding: 0 8px;
   border-radius: 9999px;
   border: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
+  gap: 3px;
+  font-size: 10.5px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;

@@ -25,10 +25,10 @@ pub(crate) const OVERLAY_WINDOW_LABELS: [&str; MAX_OVERLAY_WINDOWS] = [
     "app-proxy-overlay-5",
 ];
 
-const OVERLAY_LOGICAL_WIDTH: f64 = 356.0;
-const OVERLAY_LOGICAL_HEIGHT: f64 = 52.0;
-const OVERLAY_EXPANDED_HEIGHT: f64 = 312.0;
-const OVERLAY_SHADOW_PAD_LOGICAL: f64 = 7.0;
+const OVERLAY_LOGICAL_WIDTH: f64 = 376.0;
+const OVERLAY_LOGICAL_HEIGHT: f64 = 38.0;
+const OVERLAY_EXPANDED_HEIGHT: f64 = 292.0;
+const OVERLAY_SHADOW_PAD_LOGICAL: f64 = 5.0;
 const EDGE_GAP_LOGICAL: f64 = 4.0;
 const EDGE_ALIGN_INSET_LOGICAL: f64 = 8.0;
 
@@ -113,6 +113,7 @@ impl TrafficAggregator {
         rules: &[AppProxyRule],
         now: Instant,
     ) -> HashMap<String, RuleTrafficSnapshot> {
+        let is_first_sample = self.last_sample_at.is_none();
         let dt_secs = self
             .last_sample_at
             .map_or(1.0, |prev| now.saturating_duration_since(prev).as_secs_f64())
@@ -161,11 +162,17 @@ impl TrafficAggregator {
             let totals = self.totals_by_rule.entry(rule.id.clone()).or_insert((0, 0));
             totals.0 = totals.0.saturating_add(ds);
             totals.1 = totals.1.saturating_add(dr);
+            // Avoid a fake speed spike on the very first sample from pre-existing long-lived flows.
+            let (up_bps, down_bps) = if is_first_sample {
+                (0.0, 0.0)
+            } else {
+                ((ds as f64) / dt_secs, (dr as f64) / dt_secs)
+            };
             result.insert(
                 rule.id.clone(),
                 RuleTrafficSnapshot {
-                    up_bps: (ds as f64) / dt_secs,
-                    down_bps: (dr as f64) / dt_secs,
+                    up_bps,
+                    down_bps,
                     total_sent: totals.0,
                     total_received: totals.1,
                     active_connections: conns,
@@ -424,7 +431,7 @@ mod win32 {
     const MIN_TARGET_WIDTH: i32 = 260;
     const MIN_TARGET_HEIGHT: i32 = 120;
     const TRACK_INTERVAL: Duration = Duration::from_millis(80);
-    const TRAFFIC_INTERVAL: Duration = Duration::from_millis(1000);
+    const TRAFFIC_INTERVAL: Duration = Duration::from_millis(500);
 
     #[derive(Debug, Clone)]
     struct TrackedWindow {
@@ -954,9 +961,7 @@ mod win32 {
         let handle = app_handle.clone();
         let owned_label = label.to_owned();
         let _ = app_handle.run_on_main_thread(move || {
-            if let Some(window) = handle.get_webview_window(&owned_label) {
-                let _ = window.emit(OVERLAY_EVENT_NAME, &state);
-            }
+            let _ = handle.emit_to(&owned_label, OVERLAY_EVENT_NAME, &state);
         });
     }
 
@@ -1227,7 +1232,7 @@ mod tests {
             right: 1400,
             bottom: 850,
         };
-        let (ow, oh) = (324, 46); // pad=7 -> visible 310x32, gap=4
+        let (ow, oh) = (320, 38); // pad=5 -> visible 310x28, gap=4
 
         // Windowed: enough room outside every edge -> hugs OUTSIDE!
         let tc = compute_overlay_origin(windowed, screen, ow, oh, 1.0, AppProxyOverlayPosition::TopCenter);
@@ -1235,14 +1240,14 @@ mod tests {
         let ml = compute_overlay_origin(windowed, screen, ow, oh, 1.0, AppProxyOverlayPosition::MiddleLeft);
         let mr = compute_overlay_origin(windowed, screen, ow, oh, 1.0, AppProxyOverlayPosition::MiddleRight);
 
-        // Top outside: visible bottom = tc.1 + 7 + 32 == windowed.top - 4 (196)
-        assert_eq!(tc.1 + 39, windowed.top - 4);
-        // Bottom outside: visible top = bc.1 + 7 == windowed.bottom + 4 (854)
-        assert_eq!(bc.1 + 7, windowed.bottom + 4);
-        // Left outside: visible right = ml.0 + 7 + 310 == windowed.left - 4 (396)
-        assert_eq!(ml.0 + 317, windowed.left - 4);
-        // Right outside: visible left = mr.0 + 7 == windowed.right + 4 (1404)
-        assert_eq!(mr.0 + 7, windowed.right + 4);
+        // Top outside: visible bottom = tc.1 + 5 + 28 == windowed.top - 4 (196)
+        assert_eq!(tc.1 + 33, windowed.top - 4);
+        // Bottom outside: visible top = bc.1 + 5 == windowed.bottom + 4 (854)
+        assert_eq!(bc.1 + 5, windowed.bottom + 4);
+        // Left outside: visible right = ml.0 + 5 + 310 == windowed.left - 4 (396)
+        assert_eq!(ml.0 + 315, windowed.left - 4);
+        // Right outside: visible left = mr.0 + 5 == windowed.right + 4 (1404)
+        assert_eq!(mr.0 + 5, windowed.right + 4);
 
         // Fullscreen / maximized: no room outside -> falls back tightly INSIDE each edge!
         let fs_tc = compute_overlay_origin(screen, screen, ow, oh, 1.0, AppProxyOverlayPosition::TopCenter);
@@ -1250,14 +1255,14 @@ mod tests {
         let fs_ml = compute_overlay_origin(screen, screen, ow, oh, 1.0, AppProxyOverlayPosition::MiddleLeft);
         let fs_mr = compute_overlay_origin(screen, screen, ow, oh, 1.0, AppProxyOverlayPosition::MiddleRight);
 
-        // Top inside: visible top = fs_tc.1 + 7 == screen.top + 4 (4)
-        assert_eq!(fs_tc.1 + 7, screen.top + 4);
-        // Bottom inside: visible bottom = fs_bc.1 + 39 == screen.bottom - 4 (1036)
-        assert_eq!(fs_bc.1 + 39, screen.bottom - 4);
-        // Left inside: visible left = fs_ml.0 + 7 == screen.left + 4 (4)
-        assert_eq!(fs_ml.0 + 7, screen.left + 4);
-        // Right inside: visible right = fs_mr.0 + 317 == screen.right - 4 (1916)
-        assert_eq!(fs_mr.0 + 317, screen.right - 4);
+        // Top inside: visible top = fs_tc.1 + 5 == screen.top + 4 (4)
+        assert_eq!(fs_tc.1 + 5, screen.top + 4);
+        // Bottom inside: visible bottom = fs_bc.1 + 33 == screen.bottom - 4 (1036)
+        assert_eq!(fs_bc.1 + 33, screen.bottom - 4);
+        // Left inside: visible left = fs_ml.0 + 5 == screen.left + 4 (4)
+        assert_eq!(fs_ml.0 + 5, screen.left + 4);
+        // Right inside: visible right = fs_mr.0 + 315 == screen.right - 4 (1916)
+        assert_eq!(fs_mr.0 + 315, screen.right - 4);
     }
 
     #[test]

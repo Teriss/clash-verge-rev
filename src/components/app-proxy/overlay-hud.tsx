@@ -22,7 +22,7 @@ interface NodeChoice {
 
 const formatRate = (bps?: number | null): string => {
   if (typeof bps !== 'number' || !Number.isFinite(bps) || bps <= 0) {
-    return '0 B/s'
+    return '0B/s'
   }
   const units = ['B/s', 'K/s', 'M/s', 'G/s']
   let val = bps
@@ -32,14 +32,14 @@ const formatRate = (bps?: number | null): string => {
     idx += 1
   }
   const fixed = val >= 100 || idx === 0 ? Math.round(val) : val.toFixed(1)
-  return `${fixed} ${units[idx]}`
+  return `${fixed}${units[idx]}`
 }
 
 const formatBytes = (bytes?: number | null): string => {
   if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) {
-    return '0 B'
+    return '0B'
   }
-  const units = ['B', 'KB', 'MB', 'GB']
+  const units = ['B', 'K', 'M', 'G']
   let val = bytes
   let idx = 0
   while (val >= 1024 && idx < units.length - 1) {
@@ -47,7 +47,7 @@ const formatBytes = (bytes?: number | null): string => {
     idx += 1
   }
   const fixed = val >= 100 || idx === 0 ? Math.round(val) : val.toFixed(1)
-  return `${fixed} ${units[idx]}`
+  return `${fixed}${units[idx]}`
 }
 
 const parseHexRgb = (hex?: string | null): [number, number, number] => {
@@ -171,22 +171,27 @@ export const AppProxyOverlayHud = () => {
     labelRef.current = label
     let active = true
 
-    void getAppProxyOverlayState(label)
-      .then((initial) => {
-        if (active && initial) {
-          setState(initial)
-        }
-      })
-      .catch(() => {})
+    const syncLatest = () => {
+      void getAppProxyOverlayState(label)
+        .then((latest) => {
+          if (active && latest) {
+            setState(latest)
+          }
+        })
+        .catch(() => {})
+    }
 
+    syncLatest()
     const unlisten = subscribeAppProxyOverlayState((next) => {
       if (active) {
         setState(next)
       }
     })
+    const pollTimer = window.setInterval(syncLatest, 1000)
 
     return () => {
       active = false
+      window.clearInterval(pollTimer)
       unlisten()
     }
   }, [])
@@ -362,25 +367,27 @@ export const AppProxyOverlayHud = () => {
           <ChevronIcon rotated={pickerOpen} />
         </button>
 
+        <span className="hud-divider" />
+
         <div className="hud-traffic" title={trafficTooltip}>
-          <div className="hud-metric-col">
-            <span className="hud-rate-row">
+          <span className="hud-metric-inline">
+            <span className="hud-rate-val">
               <span className="hud-arrow-up">↑</span>
               <span>{formatRate(state.up_bps)}</span>
             </span>
-            <span className="hud-total-row">
+            <span className="hud-total-val">
               {formatBytes(state.total_sent)}
             </span>
-          </div>
-          <div className="hud-metric-col">
-            <span className="hud-rate-row">
+          </span>
+          <span className="hud-metric-inline">
+            <span className="hud-rate-val">
               <span className="hud-arrow-down">↓</span>
               <span>{formatRate(state.down_bps)}</span>
             </span>
-            <span className="hud-total-row">
+            <span className="hud-total-val">
               {formatBytes(state.total_received)}
             </span>
-          </div>
+          </span>
         </div>
 
         <span className="hud-divider" />
