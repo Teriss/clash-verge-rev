@@ -1,5 +1,5 @@
 diff --git a/Windows/src/ProxyBridge.c b/Windows/src/ProxyBridge.c
-index 8635ccb..948d222 100644
+index 8635ccb..e1eb163 100644
 --- a/Windows/src/ProxyBridge.c
 +++ b/Windows/src/ProxyBridge.c
 @@ -71,6 +71,9 @@ volatile LONG port_decided_bitmap[2048] = {0};  // 8 KB
@@ -84,7 +84,7 @@ index 8635ccb..948d222 100644
                  {
                      // Snoop DNS responses to build the IP→hostname cache used by
                      // socks5_connect_domain() so that SOCKS5 proxies receive the
-@@ -1187,10 +1190,49 @@ static DWORD WINAPI fw_ensure_thread(LPVOID arg)
+@@ -1187,10 +1190,104 @@ static DWORD WINAPI fw_ensure_thread(LPVOID arg)
      return 0;
  }
  
@@ -118,6 +118,61 @@ index 8635ccb..948d222 100644
 +    relay_pool_stop();
 +}
 +
++// Attempt to repair a stale WinDivert SCM service entry when WinDivertOpen fails with
++// ERROR_SERVICE_DISABLED (1058). Two causes produce 1058 on Windows 10/11:
++// 1. A leftover WinDivert service key whose Start value was set to SERVICE_DISABLED (4)
++//    -> re-enable to SERVICE_DEMAND_START so WinDivertOpen can start it immediately.
++// 2. WinDivert 2.2's own DeleteService() pending-delete teardown right after WinDivertClose()
++//    -> QueryServiceConfigW fails (key already deleted) or ChangeServiceConfigW returns 1072;
++//    closing our SCM handle promptly lets Windows SCM finish reaping it on the next retry.
++static void heal_stale_windivert_service(void)
++{
++    SC_HANDLE scm = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
++    if (scm == NULL)
++        return;
++
++    SC_HANDLE svc = OpenServiceW(scm, L"WinDivert", SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG | SERVICE_CHANGE_CONFIG | DELETE);
++    if (svc != NULL)
++    {
++        SERVICE_STATUS st;
++        ZeroMemory(&st, sizeof(st));
++        if (QueryServiceStatus(svc, &st) && st.dwCurrentState == SERVICE_STOPPED)
++        {
++            BYTE cfg_buf[4096];
++            DWORD needed = 0;
++            if (QueryServiceConfigW(svc, (LPQUERY_SERVICE_CONFIGW)cfg_buf, sizeof(cfg_buf), &needed))
++            {
++                LPQUERY_SERVICE_CONFIGW cfg = (LPQUERY_SERVICE_CONFIGW)cfg_buf;
++                if (cfg->dwStartType == SERVICE_DISABLED)
++                {
++                    if (ChangeServiceConfigW(
++                            svc,
++                            SERVICE_NO_CHANGE,
++                            SERVICE_DEMAND_START,
++                            SERVICE_NO_CHANGE,
++                            NULL,
++                            NULL,
++                            NULL,
++                            NULL,
++                            NULL,
++                            NULL,
++                            NULL))
++                    {
++                        log_message("Repaired disabled WinDivert service entry (reset to DEMAND_START)");
++                    }
++                    else
++                    {
++                        DeleteService(svc);
++                    }
++                }
++            }
++        }
++        CloseServiceHandle(svc);
++    }
++
++    CloseServiceHandle(scm);
++}
++
 +PROXYBRIDGE_API BOOL ProxyBridge_SetRelayPorts(UINT16 tcp_port, UINT16 udp_port)
 +{
 +    if (running || tcp_port < 1024 || udp_port < 1024 || tcp_port == udp_port)
@@ -135,7 +190,7 @@ index 8635ccb..948d222 100644
  
      if (running)
          return FALSE;
-@@ -1204,6 +1246,8 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+@@ -1204,6 +1301,8 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
      if (g_has_domain_rules)
          flush_dns_resolver_cache();
  
@@ -144,7 +199,7 @@ index 8635ccb..948d222 100644
      running = TRUE;
  
      relay_pool_start();   // optional: connections fall back to blocking relay threads without it
-@@ -1244,7 +1288,23 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+@@ -1244,7 +1343,23 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
          }
      }
  
@@ -169,7 +224,7 @@ index 8635ccb..948d222 100644
  
      // "not impostor" ensures WinDivert never re-captures packets it already injected.
      // Without this, each WinDivertSend re-enters the capture queue, creating
-@@ -1264,15 +1324,28 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+@@ -1264,15 +1379,34 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
          "(ipv6 and tcp and (outbound or loopback or (tcp.DstPort == %d or tcp.SrcPort == %d))) or "
          "(ipv6 and udp and (outbound or loopback or (udp.DstPort == %d or udp.SrcPort == %d)) and "
              "udp.SrcPort != 546 and udp.DstPort != 546 and udp.SrcPort != 547 and udp.DstPort != 547))",
@@ -181,17 +236,23 @@ index 8635ccb..948d222 100644
      // Note: Added 'loopback' to filter to capture localhost (127.x.x.x) traffic
      // This enables proxying local connections for MITM scenarios
 -    windivert_handle = WinDivertOpen(filter, WINDIVERT_LAYER_NETWORK, priority, 0);
-+    // Retry briefly when Windows SCM is still unloading/deleting WinDivert right after a prior Stop().
++    // Retry when Windows SCM is still unloading/deleting WinDivert right after a prior Stop()
++    // or service upgrade. Windows 10/11 returns 1058 (ERROR_SERVICE_DISABLED) as well as 1072
++    // while a DeleteService()-marked WinDivert entry is being reaped by SCM.
 +    DWORD wd_err = 0;
-+    for (int wd_attempt = 0; wd_attempt < 15; wd_attempt++)
++    for (int wd_attempt = 0; wd_attempt < 40; wd_attempt++)
 +    {
 +        windivert_handle = WinDivertOpen(filter, WINDIVERT_LAYER_NETWORK, priority, 0);
 +        if (windivert_handle != INVALID_HANDLE_VALUE)
 +            break;
 +        wd_err = GetLastError();
-+        if (wd_err == 1072 || wd_err == 1056 || wd_err == 1061 || wd_err == 1053 || wd_err == 21)
++        if (wd_err == 1058 && (wd_attempt == 0 || wd_attempt == 4))
 +        {
-+            Sleep(200);
++            heal_stale_windivert_service();
++        }
++        if (wd_err == 1058 || wd_err == 1072 || wd_err == 1056 || wd_err == 1061 || wd_err == 1053 || wd_err == 21)
++        {
++            Sleep(250);
 +            continue;
 +        }
 +        break;
@@ -202,7 +263,7 @@ index 8635ccb..948d222 100644
          switch (wd_err)
          {
              case 2:    // ERROR_FILE_NOT_FOUND
-@@ -1294,10 +1367,7 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+@@ -1294,10 +1428,7 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
                  log_message("Failed to open WinDivert (%lu): Ensure ProxyBridge is installed correctly and running as Administrator.", wd_err);
                  break;
          }
