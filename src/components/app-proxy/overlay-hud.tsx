@@ -40,6 +40,25 @@ const formatBytes = (bytes?: number | null): string => {
   return `${fixed} ${units[idx]}`
 }
 
+const parseHexRgb = (hex?: string | null): [number, number, number] => {
+  const cleaned = (hex ?? '').trim().replace(/^#/, '')
+  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return [
+      Number.parseInt(cleaned.slice(0, 2), 16),
+      Number.parseInt(cleaned.slice(2, 4), 16),
+      Number.parseInt(cleaned.slice(4, 6), 16),
+    ]
+  }
+  if (/^[0-9a-fA-F]{3}$/.test(cleaned)) {
+    return [
+      Number.parseInt(cleaned[0] + cleaned[0], 16),
+      Number.parseInt(cleaned[1] + cleaned[1], 16),
+      Number.parseInt(cleaned[2] + cleaned[2], 16),
+    ]
+  }
+  return [255, 255, 255]
+}
+
 const isZhLocale = (locale: string) => locale.toLowerCase().startsWith('zh')
 
 const SwapIcon = () => (
@@ -113,7 +132,11 @@ export const AppProxyOverlayHud = () => {
     : isBlock
       ? 'mode-block'
       : 'mode-proxy'
-  const themeClass = state.theme === 'light' ? 'theme-light' : 'theme-dark'
+
+  const [r, g, b] = parseHexRgb(state.background_color)
+  const alpha = Math.min(96, Math.max(35, state.opacity || 78)) / 100
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  const surfaceClass = luminance >= 0.56 ? 'surface-light' : 'surface-dark'
   const hasFlow = (state.up_bps ?? 0) > 0 || (state.down_bps ?? 0) > 0
 
   const routeLabel = isDirect
@@ -155,8 +178,12 @@ export const AppProxyOverlayHud = () => {
     : `${state.process_name} · ${routeLabel}\nConnections: ${state.active_connections}\nTotal ↑ ${formatBytes(state.total_sent)} / ↓ ${formatBytes(state.total_received)}`
 
   return (
-    <div className={`hud-shell ${themeClass} ${modeClass}`}>
-      <div className="hud-capsule" title={summaryTooltip}>
+    <div className={`hud-shell ${surfaceClass} ${modeClass}`}>
+      <div
+        className="hud-capsule"
+        title={summaryTooltip}
+        style={{ backgroundColor: `rgba(${r}, ${g}, ${b}, ${alpha})` }}
+      >
         <span className={`hud-dot${hasFlow ? ' active-flow' : ''}`} />
         <span className="hud-route">{routeLabel}</span>
         <div className="hud-speeds">

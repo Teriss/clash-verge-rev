@@ -255,6 +255,10 @@ export type AppProxyOverlaySettings_Deserialize = {
   position?: AppProxyOverlayPosition
   /**  Show always while visible or only when the target window is active. */
   visibility?: AppProxyOverlayVisibility
+  /**  Hex RGB background color for the translucent floating HUD (e.g. `#ffffff`). */
+  background_color?: string
+  /**  Background opacity percentage (35..=96). */
+  opacity?: number
 }
 
 export type AppProxyOverlaySettings_Serialize = {
@@ -264,6 +268,10 @@ export type AppProxyOverlaySettings_Serialize = {
   position: AppProxyOverlayPosition
   /**  Show always while visible or only when the target window is active. */
   visibility: AppProxyOverlayVisibility
+  /**  Hex RGB background color for the translucent floating HUD (e.g. `#ffffff`). */
+  background_color: string
+  /**  Background opacity percentage (35..=96). */
+  opacity: number
 }
 
 export type AppProxyOverlayStateView =
@@ -280,6 +288,8 @@ export type AppProxyOverlayStateView_Deserialize = {
   total_sent: number | null
   total_received: number | null
   active_connections: number
+  background_color: string
+  opacity: number
   theme: string
   locale: string
 }
@@ -294,6 +304,8 @@ export type AppProxyOverlayStateView_Serialize = {
   total_sent: number | null
   total_received: number | null
   active_connections: number
+  background_color: string
+  opacity: number
   theme: string
   locale: string
 }

@@ -25,11 +25,11 @@ pub(crate) const OVERLAY_WINDOW_LABELS: [&str; MAX_OVERLAY_WINDOWS] = [
     "app-proxy-overlay-5",
 ];
 
-const OVERLAY_LOGICAL_WIDTH: f64 = 336.0;
-const OVERLAY_LOGICAL_HEIGHT: f64 = 52.0;
-const MARGIN_X_LOGICAL: f64 = 12.0;
-const MARGIN_TOP_LOGICAL: f64 = 38.0;
-const MARGIN_BOTTOM_LOGICAL: f64 = 12.0;
+const OVERLAY_LOGICAL_WIDTH: f64 = 324.0;
+const OVERLAY_LOGICAL_HEIGHT: f64 = 46.0;
+const OVERLAY_SHADOW_PAD_LOGICAL: f64 = 7.0;
+const EDGE_GAP_LOGICAL: f64 = 4.0;
+const EDGE_ALIGN_INSET_LOGICAL: f64 = 8.0;
 
 #[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
 pub struct AppProxyOverlayStateView {
@@ -42,6 +42,8 @@ pub struct AppProxyOverlayStateView {
     pub total_sent: f64,
     pub total_received: f64,
     pub active_connections: u32,
+    pub background_color: String,
+    pub opacity: u8,
     pub theme: String,
     pub locale: String,
 }
@@ -221,43 +223,84 @@ pub(crate) fn match_process_pattern(pattern: &str, process_name: &str) -> bool {
         .any(|part| wildcard_match_ascii_ci(part.as_bytes(), candidate_bytes))
 }
 
+/// Computes overlay window origin `(x, y)` in physical pixels:
+/// - Prefers hugging the OUTSIDE edge of the target window (zero overlap with app content).
+/// - When outside space is insufficient within `bounds` (e.g. maximized / fullscreen / near screen edge),
+///   falls back to hugging the INSIDE edge tightly.
 fn compute_overlay_origin(
     target: Rect,
+    bounds: Rect,
     overlay_w: i32,
     overlay_h: i32,
     dpi_scale: f64,
     position: AppProxyOverlayPosition,
 ) -> (i32, i32) {
-    let margin_x = (MARGIN_X_LOGICAL * dpi_scale).round() as i32;
-    let margin_top = (MARGIN_TOP_LOGICAL * dpi_scale).round() as i32;
-    let margin_bottom = (MARGIN_BOTTOM_LOGICAL * dpi_scale).round() as i32;
+    let pad = (OVERLAY_SHADOW_PAD_LOGICAL * dpi_scale).round() as i32;
+    let gap = (EDGE_GAP_LOGICAL * dpi_scale).round() as i32;
+    let align_inset = (EDGE_ALIGN_INSET_LOGICAL * dpi_scale).round() as i32;
     let target_w = target.width();
     let target_h = target.height();
 
-    let (raw_x, raw_y) = match position {
-        AppProxyOverlayPosition::TopLeft => (target.left + margin_x, target.top + margin_top),
-        AppProxyOverlayPosition::TopCenter => (target.left + (target_w - overlay_w) / 2, target.top + margin_top),
-        AppProxyOverlayPosition::TopRight => (target.right - overlay_w - margin_x, target.top + margin_top),
-        AppProxyOverlayPosition::MiddleLeft => (target.left + margin_x, target.top + (target_h - overlay_h) / 2),
-        AppProxyOverlayPosition::MiddleRight => (
-            target.right - overlay_w - margin_x,
-            target.top + (target_h - overlay_h) / 2,
-        ),
-        AppProxyOverlayPosition::BottomLeft => (target.left + margin_x, target.bottom - overlay_h - margin_bottom),
-        AppProxyOverlayPosition::BottomCenter => (
-            target.left + (target_w - overlay_w) / 2,
-            target.bottom - overlay_h - margin_bottom,
-        ),
-        AppProxyOverlayPosition::BottomRight => (
-            target.right - overlay_w - margin_x,
-            target.bottom - overlay_h - margin_bottom,
-        ),
+    // Visible capsule dimensions (excluding transparent shadow padding on all sides).
+    let visible_w = (overlay_w - 2 * pad).max(1);
+    let visible_h = (overlay_h - 2 * pad).max(1);
+
+    let align_x = match position {
+        AppProxyOverlayPosition::TopLeft | AppProxyOverlayPosition::BottomLeft => target.left + align_inset - pad,
+        AppProxyOverlayPosition::TopCenter | AppProxyOverlayPosition::BottomCenter => {
+            target.left + (target_w - overlay_w) / 2
+        }
+        AppProxyOverlayPosition::TopRight | AppProxyOverlayPosition::BottomRight => {
+            target.right - align_inset - visible_w - pad
+        }
+        AppProxyOverlayPosition::MiddleLeft | AppProxyOverlayPosition::MiddleRight => 0,
     };
 
-    let min_x = target.left;
-    let max_x = (target.right - overlay_w).max(min_x);
-    let min_y = target.top;
-    let max_y = (target.bottom - overlay_h).max(min_y);
+    let (raw_x, raw_y) = match position {
+        AppProxyOverlayPosition::TopLeft | AppProxyOverlayPosition::TopCenter | AppProxyOverlayPosition::TopRight => {
+            let outer_y = target.top - gap - visible_h - pad;
+            let y = if outer_y + pad >= bounds.top {
+                outer_y
+            } else {
+                target.top + gap - pad
+            };
+            (align_x, y)
+        }
+        AppProxyOverlayPosition::BottomLeft
+        | AppProxyOverlayPosition::BottomCenter
+        | AppProxyOverlayPosition::BottomRight => {
+            let outer_y = target.bottom + gap - pad;
+            let y = if outer_y + pad + visible_h <= bounds.bottom {
+                outer_y
+            } else {
+                target.bottom - gap - visible_h - pad
+            };
+            (align_x, y)
+        }
+        AppProxyOverlayPosition::MiddleLeft => {
+            let outer_x = target.left - gap - visible_w - pad;
+            let x = if outer_x + pad >= bounds.left {
+                outer_x
+            } else {
+                target.left + gap - pad
+            };
+            (x, target.top + (target_h - overlay_h) / 2)
+        }
+        AppProxyOverlayPosition::MiddleRight => {
+            let outer_x = target.right + gap - pad;
+            let x = if outer_x + pad + visible_w <= bounds.right {
+                outer_x
+            } else {
+                target.right - gap - visible_w - pad
+            };
+            (x, target.top + (target_h - overlay_h) / 2)
+        }
+    };
+
+    let min_x = bounds.left - pad;
+    let max_x = (bounds.right - visible_w - pad).max(min_x);
+    let min_y = bounds.top - pad;
+    let max_y = (bounds.bottom - visible_h - pad).max(min_y);
 
     (raw_x.clamp(min_x, max_x), raw_y.clamp(min_y, max_y))
 }
@@ -341,6 +384,9 @@ mod win32 {
     use std::os::windows::ffi::OsStringExt as _;
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
@@ -548,6 +594,54 @@ mod win32 {
         false
     }
 
+    fn get_monitor_bounds_for_window(hwnd: HWND, target: Rect) -> Rect {
+        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        if monitor.is_null() {
+            return target;
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            rcMonitor: RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            rcWork: RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            dwFlags: 0,
+        };
+        if unsafe { GetMonitorInfoW(monitor, &raw mut info) } == 0 {
+            return target;
+        }
+        let full = Rect {
+            left: info.rcMonitor.left,
+            top: info.rcMonitor.top,
+            right: info.rcMonitor.right,
+            bottom: info.rcMonitor.bottom,
+        };
+        let work = Rect {
+            left: info.rcWork.left,
+            top: info.rcWork.top,
+            right: info.rcWork.right,
+            bottom: info.rcWork.bottom,
+        };
+        // Fullscreen apps cover the entire monitor (including taskbar); use full monitor bounds for them.
+        if target.left <= full.left
+            && target.top <= full.top
+            && target.right >= full.right
+            && target.bottom >= full.bottom
+        {
+            full
+        } else {
+            work
+        }
+    }
+
     fn build_tracked_window(
         hwnd: HWND,
         rule: &AppProxyRule,
@@ -559,10 +653,11 @@ mod win32 {
         if rect.width() < MIN_TARGET_WIDTH || rect.height() < MIN_TARGET_HEIGHT {
             return None;
         }
+        let bounds = get_monitor_bounds_for_window(hwnd, rect);
         let dpi_scale = get_window_dpi_scale(hwnd);
         let ow = (OVERLAY_LOGICAL_WIDTH * dpi_scale).round() as i32;
         let oh = (OVERLAY_LOGICAL_HEIGHT * dpi_scale).round() as i32;
-        let (ox, oy) = compute_overlay_origin(rect, ow, oh, dpi_scale, position);
+        let (ox, oy) = compute_overlay_origin(rect, bounds, ow, oh, dpi_scale, position);
         Some(TrackedWindow {
             hwnd: hwnd as isize,
             rule_id: rule.id.clone(),
@@ -836,12 +931,15 @@ mod win32 {
         (settings, theme, locale)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn sync_slots(
         app_handle: &AppHandle,
         slots: &mut [SlotState],
         tracked: &[TrackedWindow],
         rules_by_id: &HashMap<&str, &AppProxyRule>,
         traffic_by_rule: &HashMap<String, RuleTrafficSnapshot>,
+        background_color: &str,
+        opacity: u8,
         theme: &str,
         locale: &str,
     ) {
@@ -901,6 +999,8 @@ mod win32 {
                     total_sent: stats.total_sent as f64,
                     total_received: stats.total_received as f64,
                     active_connections: stats.active_connections,
+                    background_color: background_color.to_owned(),
+                    opacity,
                     theme: theme.to_owned(),
                     locale: locale.to_owned(),
                 };
@@ -985,6 +1085,8 @@ mod win32 {
                 &tracked,
                 &rules_by_id,
                 &traffic_by_rule,
+                &settings.overlay.background_color,
+                settings.overlay.opacity,
                 &theme,
                 &locale,
             );
@@ -1034,32 +1136,50 @@ mod tests {
     }
 
     #[test]
-    fn eight_grid_positions_anchor_within_target_bounds() {
-        let target = Rect {
-            left: 100,
-            top: 200,
-            right: 1100,
-            bottom: 900,
+    fn eight_grid_positions_snap_outside_when_windowed_and_inside_when_fullscreen() {
+        let screen = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
         };
-        let (ow, oh) = (300, 50);
+        let windowed = Rect {
+            left: 400,
+            top: 200,
+            right: 1400,
+            bottom: 850,
+        };
+        let (ow, oh) = (324, 46); // pad=7 -> visible 310x32, gap=4
 
-        let tl = compute_overlay_origin(target, ow, oh, 1.0, AppProxyOverlayPosition::TopLeft);
-        let tc = compute_overlay_origin(target, ow, oh, 1.0, AppProxyOverlayPosition::TopCenter);
-        let tr = compute_overlay_origin(target, ow, oh, 1.0, AppProxyOverlayPosition::TopRight);
-        let ml = compute_overlay_origin(target, ow, oh, 1.0, AppProxyOverlayPosition::MiddleLeft);
-        let mr = compute_overlay_origin(target, ow, oh, 1.0, AppProxyOverlayPosition::MiddleRight);
-        let bl = compute_overlay_origin(target, ow, oh, 1.0, AppProxyOverlayPosition::BottomLeft);
-        let bc = compute_overlay_origin(target, ow, oh, 1.0, AppProxyOverlayPosition::BottomCenter);
-        let br = compute_overlay_origin(target, ow, oh, 1.0, AppProxyOverlayPosition::BottomRight);
+        // Windowed: enough room outside every edge -> hugs OUTSIDE!
+        let tc = compute_overlay_origin(windowed, screen, ow, oh, 1.0, AppProxyOverlayPosition::TopCenter);
+        let bc = compute_overlay_origin(windowed, screen, ow, oh, 1.0, AppProxyOverlayPosition::BottomCenter);
+        let ml = compute_overlay_origin(windowed, screen, ow, oh, 1.0, AppProxyOverlayPosition::MiddleLeft);
+        let mr = compute_overlay_origin(windowed, screen, ow, oh, 1.0, AppProxyOverlayPosition::MiddleRight);
 
-        assert_eq!(tl, (112, 238));
-        assert_eq!(tc, (450, 238));
-        assert_eq!(tr, (788, 238));
-        assert_eq!(ml, (112, 525));
-        assert_eq!(mr, (788, 525));
-        assert_eq!(bl, (112, 838));
-        assert_eq!(bc, (450, 838));
-        assert_eq!(br, (788, 838));
+        // Top outside: visible bottom = tc.1 + 7 + 32 == windowed.top - 4 (196)
+        assert_eq!(tc.1 + 39, windowed.top - 4);
+        // Bottom outside: visible top = bc.1 + 7 == windowed.bottom + 4 (854)
+        assert_eq!(bc.1 + 7, windowed.bottom + 4);
+        // Left outside: visible right = ml.0 + 7 + 310 == windowed.left - 4 (396)
+        assert_eq!(ml.0 + 317, windowed.left - 4);
+        // Right outside: visible left = mr.0 + 7 == windowed.right + 4 (1404)
+        assert_eq!(mr.0 + 7, windowed.right + 4);
+
+        // Fullscreen / maximized: no room outside -> falls back tightly INSIDE each edge!
+        let fs_tc = compute_overlay_origin(screen, screen, ow, oh, 1.0, AppProxyOverlayPosition::TopCenter);
+        let fs_bc = compute_overlay_origin(screen, screen, ow, oh, 1.0, AppProxyOverlayPosition::BottomCenter);
+        let fs_ml = compute_overlay_origin(screen, screen, ow, oh, 1.0, AppProxyOverlayPosition::MiddleLeft);
+        let fs_mr = compute_overlay_origin(screen, screen, ow, oh, 1.0, AppProxyOverlayPosition::MiddleRight);
+
+        // Top inside: visible top = fs_tc.1 + 7 == screen.top + 4 (4)
+        assert_eq!(fs_tc.1 + 7, screen.top + 4);
+        // Bottom inside: visible bottom = fs_bc.1 + 39 == screen.bottom - 4 (1036)
+        assert_eq!(fs_bc.1 + 39, screen.bottom - 4);
+        // Left inside: visible left = fs_ml.0 + 7 == screen.left + 4 (4)
+        assert_eq!(fs_ml.0 + 7, screen.left + 4);
+        // Right inside: visible right = fs_mr.0 + 317 == screen.right - 4 (1916)
+        assert_eq!(fs_mr.0 + 317, screen.right - 4);
     }
 
     #[test]

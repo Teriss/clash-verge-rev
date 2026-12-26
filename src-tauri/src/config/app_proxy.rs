@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 pub(crate) const DEFAULT_LISTENER_BASE_PORT: u16 = 17_890;
 pub(crate) const DEFAULT_RELAY_TCP_PORT: u16 = 34_020;
 pub(crate) const DEFAULT_RELAY_UDP_PORT: u16 = 34_021;
+pub(crate) const DEFAULT_OVERLAY_BG_COLOR: &str = "#ffffff";
+pub(crate) const DEFAULT_OVERLAY_OPACITY: u8 = 78;
 pub(crate) const MAX_NODE_LISTENERS: usize = 31;
 
 const fn default_listener_base_port() -> u16 {
@@ -16,6 +18,14 @@ const fn default_relay_tcp_port() -> u16 {
 
 const fn default_relay_udp_port() -> u16 {
     DEFAULT_RELAY_UDP_PORT
+}
+
+fn default_overlay_bg_color() -> String {
+    DEFAULT_OVERLAY_BG_COLOR.to_owned()
+}
+
+const fn default_overlay_opacity() -> u8 {
+    DEFAULT_OVERLAY_OPACITY
 }
 
 const fn default_true() -> bool {
@@ -69,7 +79,7 @@ pub enum AppProxyOverlayVisibility {
     ActiveOnly,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
 #[serde(default)]
 pub struct AppProxyOverlaySettings {
     /// Master switch for the per-application floating traffic & mode HUD.
@@ -78,6 +88,24 @@ pub struct AppProxyOverlaySettings {
     pub position: AppProxyOverlayPosition,
     /// Show always while visible or only when the target window is active.
     pub visibility: AppProxyOverlayVisibility,
+    /// Hex RGB background color for the translucent floating HUD (e.g. `#ffffff`).
+    #[serde(default = "default_overlay_bg_color")]
+    pub background_color: String,
+    /// Background opacity percentage (35..=96).
+    #[serde(default = "default_overlay_opacity")]
+    pub opacity: u8,
+}
+
+impl Default for AppProxyOverlaySettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            position: AppProxyOverlayPosition::default(),
+            visibility: AppProxyOverlayVisibility::default(),
+            background_color: default_overlay_bg_color(),
+            opacity: DEFAULT_OVERLAY_OPACITY,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
@@ -235,6 +263,62 @@ impl AppProxySettings {
             "App Proxy supports at most {MAX_NODE_LISTENERS} distinct pinned nodes simultaneously"
         );
         Ok(())
+    }
+
+    fn active_pinned_nodes(&self) -> Vec<String> {
+        if !self.enabled {
+            return Vec::new();
+        }
+        let mut nodes = Vec::new();
+        for rule in &self.rules {
+            if !rule.enabled || rule.mode != AppProxyRuleMode::Node {
+                continue;
+            }
+            if let Some(node) = rule.target_node.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                && !nodes.iter().any(|existing: &String| existing == node)
+            {
+                nodes.push(node.to_owned());
+            }
+        }
+        nodes
+    }
+
+    /// Returns true only when Mihomo's generated `verge-app-proxy-*` listener configuration would change.
+    pub(crate) fn needs_clash_reload(&self, next: &Self) -> bool {
+        let prev_nodes = self.active_pinned_nodes();
+        let next_nodes = next.active_pinned_nodes();
+        if prev_nodes != next_nodes {
+            return true;
+        }
+        !next_nodes.is_empty()
+            && (self.listener_base_port != next.listener_base_port
+                || self.relay_tcp_port != next.relay_tcp_port
+                || self.relay_udp_port != next.relay_udp_port)
+    }
+
+    /// Returns true when ProxyBridge service rules/endpoints/ports changed (ignores overlay-only or note edits).
+    pub(crate) fn needs_service_sync(&self, next: &Self) -> bool {
+        if self.enabled != next.enabled
+            || self.relay_tcp_port != next.relay_tcp_port
+            || self.relay_udp_port != next.relay_udp_port
+            || self.send_domain_to_proxy != next.send_domain_to_proxy
+        {
+            return true;
+        }
+        if self.rules.len() != next.rules.len() {
+            return true;
+        }
+        self.rules.iter().zip(&next.rules).any(|(a, b)| {
+            a.enabled != b.enabled
+                || a.process_name != b.process_name
+                || a.mode != b.mode
+                || a.target_node != b.target_node
+                || a.protocol != b.protocol
+                || a.target_hosts != b.target_hosts
+                || a.target_ports != b.target_ports
+                || a.target_domains != b.target_domains
+                || a.localhost_via_proxy != b.localhost_via_proxy
+        })
     }
 }
 
