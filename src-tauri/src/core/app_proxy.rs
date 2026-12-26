@@ -7,7 +7,7 @@ use crate::core::{
     manager::RunningMode,
     service::{
         active_service_supports_app_proxy, get_app_proxy_flows_by_service, get_app_proxy_status_by_service,
-        stop_app_proxy_by_service, sync_app_proxy_by_service,
+        sync_app_proxy_by_service,
     },
 };
 use anyhow::{Result, bail};
@@ -245,7 +245,8 @@ pub(crate) async fn sync_strict() -> Result<AppProxyStatusView> {
     }
 
     if !settings.enabled {
-        let status = stop_app_proxy_by_service().await?;
+        let request = build_sync_request(&settings).await;
+        let status = sync_app_proxy_by_service(&request).await?;
         crate::core::app_proxy_overlay::notify_refresh();
         return Ok(status_view_from(Some(status), None).await);
     }
@@ -267,8 +268,9 @@ pub(crate) async fn sync_best_effort() {
         }
         let settings = Config::verge().await.latest_arc().app_proxy.clone().unwrap_or_default();
         if !settings.enabled {
-            if let Err(error) = stop_app_proxy_by_service().await {
-                logging!(debug, Type::Service, "App Proxy stop skipped: {error:#}");
+            let request = build_sync_request(&settings).await;
+            if let Err(error) = sync_app_proxy_by_service(&request).await {
+                logging!(debug, Type::Service, "App Proxy pause skipped: {error:#}");
             }
             return;
         }

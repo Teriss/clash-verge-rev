@@ -221,6 +221,11 @@ export const commands = {
     ),
   setAppProxyOverlayExpanded: (label: string, expanded: boolean) =>
     __TAURI_INVOKE<void>('set_app_proxy_overlay_expanded', { label, expanded }),
+  previewAppProxyOverlayStyle: (backgroundColor: string, opacity: number) =>
+    __TAURI_INVOKE<void>('preview_app_proxy_overlay_style', {
+      backgroundColor,
+      opacity,
+    }),
 }
 
 /* Types */
@@ -302,6 +307,7 @@ export type AppProxyOverlayStateView_Deserialize = {
   active_connections: number
   background_color: string
   opacity: number
+  align_h: string
   pop_direction: string
   theme: string
   locale: string
@@ -319,6 +325,7 @@ export type AppProxyOverlayStateView_Serialize = {
   active_connections: number
   background_color: string
   opacity: number
+  align_h: string
   pop_direction: string
   theme: string
   locale: string

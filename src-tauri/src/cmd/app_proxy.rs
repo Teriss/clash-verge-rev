@@ -61,3 +61,9 @@ pub fn get_app_proxy_overlay_state(label: String) -> Option<AppProxyOverlayState
 pub fn set_app_proxy_overlay_expanded(label: String, expanded: bool) {
     crate::core::app_proxy_overlay::set_expanded_for_label(&label, expanded);
 }
+
+#[tauri::command]
+#[specta::specta]
+pub fn preview_app_proxy_overlay_style(background_color: String, opacity: u8) {
+    crate::core::app_proxy_overlay::preview_style(background_color, opacity);
+}

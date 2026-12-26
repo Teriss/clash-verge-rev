@@ -53,7 +53,7 @@ import {
 } from '@mui/material'
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { nanoid } from 'nanoid'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BasePage } from '@/components/base'
@@ -75,6 +75,7 @@ import {
   getAppProxyFlows,
   getAppProxyStatus,
   listRunningProcesses,
+  previewAppProxyOverlayStyle,
   reinstallService,
 } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
@@ -243,7 +244,13 @@ const AppProxyPage = () => {
   const [status, setStatus] = useState<AppProxyStatusView | null>(null)
   const [flows, setFlows] = useState<AppProxyFlowView[]>([])
   const [reinstalling, setReinstalling] = useState(false)
+  const [colorDraft, setColorDraft] = useState<string | null>(null)
   const [opacityDraft, setOpacityDraft] = useState<number | null>(null)
+  const previewRafRef = useRef<number | null>(null)
+  const pendingPreviewRef = useRef<{ color: string; opacity: number } | null>(
+    null,
+  )
+  const colorCommitTimerRef = useRef<number | null>(null)
   const [basePortDraft, setBasePortDraft] = useState<string | null>(null)
   const [relayTcpPortDraft, setRelayTcpPortDraft] = useState<string | null>(
     null,
@@ -254,7 +261,35 @@ const AppProxyPage = () => {
   const basePortInput = basePortDraft ?? String(settings.listener_base_port)
   const relayTcpPortInput = relayTcpPortDraft ?? String(settings.relay_tcp_port)
   const relayUdpPortInput = relayUdpPortDraft ?? String(settings.relay_udp_port)
+  const colorValue = colorDraft ?? settings.overlay.background_color
   const opacityValue = opacityDraft ?? settings.overlay.opacity
+
+  const scheduleOverlayStylePreview = useCallback(
+    (color: string, opacity: number) => {
+      pendingPreviewRef.current = { color, opacity }
+      if (previewRafRef.current !== null) return
+      previewRafRef.current = window.requestAnimationFrame(() => {
+        previewRafRef.current = null
+        const latest = pendingPreviewRef.current
+        if (!latest) return
+        void previewAppProxyOverlayStyle(latest.color, latest.opacity).catch(
+          () => {},
+        )
+      })
+    },
+    [],
+  )
+
+  useEffect(() => {
+    return () => {
+      if (previewRafRef.current !== null) {
+        window.cancelAnimationFrame(previewRafRef.current)
+      }
+      if (colorCommitTimerRef.current !== null) {
+        window.clearTimeout(colorCommitTimerRef.current)
+      }
+    }
+  }, [])
 
   const [ruleDialogOpen, setRuleDialogOpen] = useState(false)
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
@@ -1117,18 +1152,28 @@ const AppProxyPage = () => {
                       >
                         {OVERLAY_COLOR_PRESETS.map((preset) => {
                           const selected =
-                            settings.overlay.background_color.toLowerCase() ===
-                            preset.color
+                            colorValue.toLowerCase() === preset.color
                           return (
                             <Tooltip key={preset.color} title={preset.label}>
                               <Box
                                 component="button"
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  if (colorCommitTimerRef.current !== null) {
+                                    window.clearTimeout(
+                                      colorCommitTimerRef.current,
+                                    )
+                                    colorCommitTimerRef.current = null
+                                  }
+                                  setColorDraft(null)
+                                  scheduleOverlayStylePreview(
+                                    preset.color,
+                                    opacityValue,
+                                  )
                                   void handleUpdateOverlay({
                                     background_color: preset.color,
                                   })
-                                }
+                                }}
                                 sx={{
                                   width: 24,
                                   height: 24,
@@ -1154,14 +1199,43 @@ const AppProxyPage = () => {
                           <Box
                             component="input"
                             type="color"
-                            value={settings.overlay.background_color}
+                            value={colorValue}
                             onChange={(
                               e: React.ChangeEvent<HTMLInputElement>,
-                            ) =>
-                              void handleUpdateOverlay({
-                                background_color: e.target.value,
-                              })
-                            }
+                            ) => {
+                              const nextColor = e.target.value
+                              setColorDraft(nextColor)
+                              scheduleOverlayStylePreview(
+                                nextColor,
+                                opacityValue,
+                              )
+                              if (colorCommitTimerRef.current !== null) {
+                                window.clearTimeout(colorCommitTimerRef.current)
+                              }
+                              colorCommitTimerRef.current = window.setTimeout(
+                                () => {
+                                  colorCommitTimerRef.current = null
+                                  setColorDraft(null)
+                                  void handleUpdateOverlay({
+                                    background_color: nextColor,
+                                  })
+                                },
+                                250,
+                              )
+                            }}
+                            onBlur={() => {
+                              if (colorCommitTimerRef.current !== null) {
+                                window.clearTimeout(colorCommitTimerRef.current)
+                                colorCommitTimerRef.current = null
+                              }
+                              if (colorDraft) {
+                                const toSave = colorDraft
+                                setColorDraft(null)
+                                void handleUpdateOverlay({
+                                  background_color: toSave,
+                                })
+                              }
+                            }}
                             sx={{
                               width: 26,
                               height: 26,
@@ -1184,15 +1258,19 @@ const AppProxyPage = () => {
                           </Typography>
                           <Slider
                             size="small"
-                            min={35}
-                            max={96}
+                            min={20}
+                            max={100}
                             value={opacityValue}
                             onChange={(_, val) => {
-                              if (typeof val === 'number') setOpacityDraft(val)
+                              if (typeof val === 'number') {
+                                setOpacityDraft(val)
+                                scheduleOverlayStylePreview(colorValue, val)
+                              }
                             }}
                             onChangeCommitted={(_, val) => {
                               if (typeof val === 'number') {
                                 setOpacityDraft(null)
+                                scheduleOverlayStylePreview(colorValue, val)
                                 void handleUpdateOverlay({ opacity: val })
                               }
                             }}

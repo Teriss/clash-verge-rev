@@ -559,3 +559,10 @@ export async function setAppProxyOverlayExpanded(
 ) {
   return commands.setAppProxyOverlayExpanded(label, expanded)
 }
+
+export async function previewAppProxyOverlayStyle(
+  backgroundColor: string,
+  opacity: number,
+) {
+  return commands.previewAppProxyOverlayStyle(backgroundColor, opacity)
+}

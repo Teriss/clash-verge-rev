@@ -1469,6 +1469,7 @@ pub(crate) async fn sync_app_proxy_by_service(request: &AppProxySyncRequest) -> 
     response.data.context("Clash Verge Service 未返回应用代理状态")
 }
 
+#[allow(dead_code)]
 pub(crate) async fn stop_app_proxy_by_service() -> Result<AppProxyStatus> {
     let session = active_service_session()?;
     let credentials = current_owner_credentials()?;

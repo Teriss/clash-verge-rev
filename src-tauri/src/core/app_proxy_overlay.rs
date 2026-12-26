@@ -25,7 +25,7 @@ pub(crate) const OVERLAY_WINDOW_LABELS: [&str; MAX_OVERLAY_WINDOWS] = [
     "app-proxy-overlay-5",
 ];
 
-const OVERLAY_LOGICAL_WIDTH: f64 = 376.0;
+const OVERLAY_LOGICAL_WIDTH: f64 = 368.0;
 const OVERLAY_LOGICAL_HEIGHT: f64 = 38.0;
 const OVERLAY_EXPANDED_HEIGHT: f64 = 292.0;
 const OVERLAY_SHADOW_PAD_LOGICAL: f64 = 5.0;
@@ -45,6 +45,7 @@ pub struct AppProxyOverlayStateView {
     pub active_connections: u32,
     pub background_color: String,
     pub opacity: u8,
+    pub align_h: String,
     pub pop_direction: String,
     pub theme: String,
     pub locale: String,
@@ -232,7 +233,8 @@ pub(crate) fn match_process_pattern(pattern: &str, process_name: &str) -> bool {
         .any(|part| wildcard_match_ascii_ci(part.as_bytes(), candidate_bytes))
 }
 
-/// Computes overlay window origin `(x, y)` in physical pixels:
+/// Computes overlay window origin `(x, y)` in physical pixels and horizontal content alignment
+/// (`"start"` | `"center"` | `"end"`):
 /// - Prefers hugging the OUTSIDE edge of the target window (zero overlap with app content).
 /// - When outside space is insufficient within `bounds` (e.g. maximized / fullscreen / near screen edge),
 ///   falls back to hugging the INSIDE edge tightly.
@@ -243,7 +245,7 @@ fn compute_overlay_origin(
     overlay_h: i32,
     dpi_scale: f64,
     position: AppProxyOverlayPosition,
-) -> (i32, i32) {
+) -> (i32, i32, &'static str) {
     let pad = (OVERLAY_SHADOW_PAD_LOGICAL * dpi_scale).round() as i32;
     let gap = (EDGE_GAP_LOGICAL * dpi_scale).round() as i32;
     let align_inset = (EDGE_ALIGN_INSET_LOGICAL * dpi_scale).round() as i32;
@@ -265,7 +267,7 @@ fn compute_overlay_origin(
         AppProxyOverlayPosition::MiddleLeft | AppProxyOverlayPosition::MiddleRight => 0,
     };
 
-    let (raw_x, raw_y) = match position {
+    let (raw_x, raw_y, align_h) = match position {
         AppProxyOverlayPosition::TopLeft | AppProxyOverlayPosition::TopCenter | AppProxyOverlayPosition::TopRight => {
             let outer_y = target.top - gap - visible_h - pad;
             let y = if outer_y + pad >= bounds.top {
@@ -273,7 +275,12 @@ fn compute_overlay_origin(
             } else {
                 target.top + gap - pad
             };
-            (align_x, y)
+            let align = match position {
+                AppProxyOverlayPosition::TopLeft => "start",
+                AppProxyOverlayPosition::TopRight => "end",
+                _ => "center",
+            };
+            (align_x, y, align)
         }
         AppProxyOverlayPosition::BottomLeft
         | AppProxyOverlayPosition::BottomCenter
@@ -284,25 +291,30 @@ fn compute_overlay_origin(
             } else {
                 target.bottom - gap - visible_h - pad
             };
-            (align_x, y)
+            let align = match position {
+                AppProxyOverlayPosition::BottomLeft => "start",
+                AppProxyOverlayPosition::BottomRight => "end",
+                _ => "center",
+            };
+            (align_x, y, align)
         }
         AppProxyOverlayPosition::MiddleLeft => {
             let outer_x = target.left - gap - visible_w - pad;
-            let x = if outer_x + pad >= bounds.left {
-                outer_x
+            let (x, align) = if outer_x + pad >= bounds.left {
+                (outer_x, "end")
             } else {
-                target.left + gap - pad
+                (target.left + gap - pad, "start")
             };
-            (x, target.top + (target_h - overlay_h) / 2)
+            (x, target.top + (target_h - overlay_h) / 2, align)
         }
         AppProxyOverlayPosition::MiddleRight => {
             let outer_x = target.right + gap - pad;
-            let x = if outer_x + pad + visible_w <= bounds.right {
-                outer_x
+            let (x, align) = if outer_x + pad + visible_w <= bounds.right {
+                (outer_x, "start")
             } else {
-                target.right - gap - visible_w - pad
+                (target.right - gap - visible_w - pad, "end")
             };
-            (x, target.top + (target_h - overlay_h) / 2)
+            (x, target.top + (target_h - overlay_h) / 2, align)
         }
     };
 
@@ -311,7 +323,7 @@ fn compute_overlay_origin(
     let min_y = bounds.top - pad;
     let max_y = (bounds.bottom - visible_h - pad).max(min_y);
 
-    (raw_x.clamp(min_x, max_x), raw_y.clamp(min_y, max_y))
+    (raw_x.clamp(min_x, max_x), raw_y.clamp(min_y, max_y), align_h)
 }
 
 fn resolve_theme(theme_mode: Option<&str>) -> String {
@@ -331,6 +343,7 @@ struct OverlayManager {
     notify: Arc<Notify>,
     states: Mutex<HashMap<String, AppProxyOverlayStateView>>,
     expanded_labels: Mutex<HashSet<String>>,
+    style_preview: Mutex<Option<(String, u8)>>,
 }
 
 static OVERLAY_MANAGER: LazyLock<OverlayManager> = LazyLock::new(|| OverlayManager {
@@ -339,6 +352,7 @@ static OVERLAY_MANAGER: LazyLock<OverlayManager> = LazyLock::new(|| OverlayManag
     notify: Arc::new(Notify::new()),
     states: Mutex::new(HashMap::new()),
     expanded_labels: Mutex::new(HashSet::new()),
+    style_preview: Mutex::new(None),
 });
 
 pub(crate) fn start() {
@@ -389,6 +403,40 @@ pub(crate) fn set_expanded_for_label(label: &str, expanded: bool) {
         }
     }
     notify_refresh();
+}
+
+pub(crate) fn preview_style(background_color: String, opacity: u8) {
+    let clamped = opacity.clamp(20, 100);
+    *OVERLAY_MANAGER.style_preview.lock() = Some((background_color.clone(), clamped));
+
+    let updates: Vec<(String, AppProxyOverlayStateView)> = {
+        let mut states = OVERLAY_MANAGER.states.lock();
+        states
+            .iter_mut()
+            .map(|(label, state)| {
+                state.background_color.clone_from(&background_color);
+                state.opacity = clamped;
+                (label.clone(), state.clone())
+            })
+            .collect()
+    };
+
+    if let Some(app_handle) = crate::APP_HANDLE.get() {
+        let handle = app_handle.clone();
+        let _ = app_handle.run_on_main_thread(move || {
+            for (label, state) in updates {
+                let _ = handle.emit_to(&label, OVERLAY_EVENT_NAME, &state);
+            }
+        });
+    }
+}
+
+pub(crate) fn clear_style_preview() {
+    *OVERLAY_MANAGER.style_preview.lock() = None;
+}
+
+fn active_style_preview() -> Option<(String, u8)> {
+    OVERLAY_MANAGER.style_preview.lock().clone()
 }
 
 fn is_label_expanded(label: &str) -> bool {
@@ -443,6 +491,7 @@ mod win32 {
         overlay_w: i32,
         overlay_h: i32,
         expanded_h: i32,
+        align_h: &'static str,
         pop_up: bool,
         force_topmost: bool,
     }
@@ -690,7 +739,7 @@ mod win32 {
         let ow = (OVERLAY_LOGICAL_WIDTH * dpi_scale).round() as i32;
         let oh = (OVERLAY_LOGICAL_HEIGHT * dpi_scale).round() as i32;
         let expanded_h = (OVERLAY_EXPANDED_HEIGHT * dpi_scale).round() as i32;
-        let (ox, oy) = compute_overlay_origin(rect, bounds, ow, oh, dpi_scale, position);
+        let (ox, oy, align_h) = compute_overlay_origin(rect, bounds, ow, oh, dpi_scale, position);
         let pop_up = oy + expanded_h > bounds.bottom && oy - (expanded_h - oh) >= bounds.top - 12;
         Some(TrackedWindow {
             hwnd: hwnd as isize,
@@ -701,6 +750,7 @@ mod win32 {
             overlay_w: ow,
             overlay_h: oh,
             expanded_h,
+            align_h,
             pop_up,
             force_topmost: force_topmost || is_topmost(hwnd),
         })
@@ -1067,6 +1117,11 @@ mod win32 {
 
             if let Some(rule) = rules_by_id.get(target.rule_id.as_str()) {
                 let stats = traffic_by_rule.get(&rule.id).copied().unwrap_or_default();
+                let preview = active_style_preview();
+                let (effective_color, effective_opacity) = match preview {
+                    Some((color, op)) => (color, op),
+                    None => (background_color.to_owned(), opacity),
+                };
                 let state = AppProxyOverlayStateView {
                     rule_id: rule.id.clone(),
                     process_name: target.process_name.clone(),
@@ -1077,8 +1132,9 @@ mod win32 {
                     total_sent: stats.total_sent as f64,
                     total_received: stats.total_received as f64,
                     active_connections: stats.active_connections,
-                    background_color: background_color.to_owned(),
-                    opacity,
+                    background_color: effective_color,
+                    opacity: effective_opacity,
+                    align_h: target.align_h.to_owned(),
                     pop_direction: if target.pop_up {
                         "up".to_owned()
                     } else {
@@ -1242,12 +1298,16 @@ mod tests {
 
         // Top outside: visible bottom = tc.1 + 5 + 28 == windowed.top - 4 (196)
         assert_eq!(tc.1 + 33, windowed.top - 4);
+        assert_eq!(tc.2, "center");
         // Bottom outside: visible top = bc.1 + 5 == windowed.bottom + 4 (854)
         assert_eq!(bc.1 + 5, windowed.bottom + 4);
+        assert_eq!(bc.2, "center");
         // Left outside: visible right = ml.0 + 5 + 310 == windowed.left - 4 (396)
         assert_eq!(ml.0 + 315, windowed.left - 4);
+        assert_eq!(ml.2, "end");
         // Right outside: visible left = mr.0 + 5 == windowed.right + 4 (1404)
         assert_eq!(mr.0 + 5, windowed.right + 4);
+        assert_eq!(mr.2, "start");
 
         // Fullscreen / maximized: no room outside -> falls back tightly INSIDE each edge!
         let fs_tc = compute_overlay_origin(screen, screen, ow, oh, 1.0, AppProxyOverlayPosition::TopCenter);
@@ -1261,8 +1321,10 @@ mod tests {
         assert_eq!(fs_bc.1 + 33, screen.bottom - 4);
         // Left inside: visible left = fs_ml.0 + 5 == screen.left + 4 (4)
         assert_eq!(fs_ml.0 + 5, screen.left + 4);
+        assert_eq!(fs_ml.2, "start");
         // Right inside: visible right = fs_mr.0 + 315 == screen.right - 4 (1916)
         assert_eq!(fs_mr.0 + 315, screen.right - 4);
+        assert_eq!(fs_mr.2, "end");
     }
 
     #[test]

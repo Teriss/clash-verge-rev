@@ -188,6 +188,9 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
                     AfterCommit::BackupSettings => auto_backup::publish_settings(&verge.data_arc()),
                 }
             }
+            if patch.app_proxy.is_some() {
+                crate::core::app_proxy_overlay::clear_style_preview();
+            }
             if patch.app_proxy.is_some() || patch.theme_mode.is_some() || patch.language.is_some() {
                 crate::core::app_proxy_overlay::notify_refresh();
             }

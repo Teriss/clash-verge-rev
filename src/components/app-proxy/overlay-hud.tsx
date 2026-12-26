@@ -295,10 +295,18 @@ export const AppProxyOverlayHud = () => {
       : 'mode-proxy'
 
   const [r, g, b] = parseHexRgb(state.background_color)
-  const alpha = Math.min(96, Math.max(35, state.opacity || 78)) / 100
-  const popoverAlpha = Math.min(0.96, alpha + 0.12)
+  const windowOpacity = Math.min(100, Math.max(20, state.opacity || 78)) / 100
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-  const surfaceClass = luminance >= 0.56 ? 'surface-light' : 'surface-dark'
+  const isLight = luminance >= 0.56
+  const surfaceClass = isLight ? 'surface-light' : 'surface-dark'
+  const capsuleBgAlpha = isLight ? 0.92 : 0.86
+  const popoverBgAlpha = isLight ? 0.96 : 0.93
+  const alignClass =
+    state.align_h === 'start'
+      ? 'align-start'
+      : state.align_h === 'end'
+        ? 'align-end'
+        : 'align-center'
   const popClass = state.pop_direction === 'up' ? 'pop-up' : 'pop-down'
   const hasFlow = (state.up_bps ?? 0) > 0 || (state.down_bps ?? 0) > 0
 
@@ -345,10 +353,15 @@ export const AppProxyOverlayHud = () => {
     : `${state.process_name} · Connections: ${state.active_connections}\nTotal ↑ ${formatBytes(state.total_sent)} / ↓ ${formatBytes(state.total_received)}`
 
   return (
-    <div className={`hud-shell ${surfaceClass} ${modeClass} ${popClass}`}>
+    <div
+      className={`hud-shell ${surfaceClass} ${modeClass} ${alignClass} ${popClass}`}
+    >
       <div
         className="hud-capsule"
-        style={{ backgroundColor: `rgba(${r}, ${g}, ${b}, ${alpha})` }}
+        style={{
+          backgroundColor: `rgba(${r}, ${g}, ${b}, ${capsuleBgAlpha})`,
+          opacity: windowOpacity,
+        }}
       >
         <button
           type="button"
@@ -379,6 +392,7 @@ export const AppProxyOverlayHud = () => {
               {formatBytes(state.total_sent)}
             </span>
           </span>
+          <span className="hud-metric-sep" aria-hidden="true" />
           <span className="hud-metric-inline">
             <span className="hud-rate-val">
               <span className="hud-arrow-down">↓</span>
@@ -408,7 +422,8 @@ export const AppProxyOverlayHud = () => {
         <div
           className="hud-popover"
           style={{
-            backgroundColor: `rgba(${r}, ${g}, ${b}, ${popoverAlpha})`,
+            backgroundColor: `rgba(${r}, ${g}, ${b}, ${popoverBgAlpha})`,
+            opacity: Math.max(0.92, windowOpacity),
           }}
         >
           <div className="hud-search-row">
