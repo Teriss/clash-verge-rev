@@ -24,6 +24,7 @@ env:
   NODE_OPTIONS: '--max-old-space-size=4096'
   PROXYBRIDGE_REPO: 'https://github.com/InterceptSuite/ProxyBridge.git'
   PROXYBRIDGE_COMMIT: '27e192086903b92b625e23b82b52b3791b26968a'
+  WINDIVERT_TAG: 'v2.2.2'
   WINDIVERT_VERSION: '2.2.2-A'
 
 concurrency:
@@ -74,7 +75,7 @@ jobs:
 
           $winDivertRoot = Join-Path $env:RUNNER_TEMP "WinDivert-$env:WINDIVERT_VERSION"
           $winDivertZip = Join-Path $env:RUNNER_TEMP "WinDivert-$env:WINDIVERT_VERSION.zip"
-          $winDivertUrl = "https://github.com/basil00/WinDivert/releases/download/v$env:WINDIVERT_VERSION/WinDivert-$env:WINDIVERT_VERSION.zip"
+          $winDivertUrl = "https://github.com/basil00/WinDivert/releases/download/$env:WINDIVERT_TAG/WinDivert-$env:WINDIVERT_VERSION.zip"
 
           Write-Host "Downloading WinDivert from $winDivertUrl ..."
           Invoke-WebRequest -Uri $winDivertUrl -OutFile $winDivertZip
