@@ -1,0 +1,270 @@
+diff --git a/Windows/src/ProxyBridge.c b/Windows/src/ProxyBridge.c
+index 8635ccb..11f9509 100644
+--- a/Windows/src/ProxyBridge.c
++++ b/Windows/src/ProxyBridge.c
+@@ -71,6 +71,9 @@ volatile LONG port_decided_bitmap[2048] = {0};  // 8 KB
+ volatile LONG port_direct_bitmap[2048]  = {0};  // 8 KB
+ 
+ UINT16 g_local_relay_port = LOCAL_PROXY_PORT;
++UINT16 g_local_udp_relay_port = LOCAL_UDP_RELAY_PORT;
++volatile LONG g_tcp_relay_state = 0;
++volatile LONG g_udp_relay_state = 0;
+ LogCallback g_log_callback = NULL;
+ ConnectionCallback g_connection_callback = NULL;
+ 
+@@ -200,7 +203,7 @@ DWORD WINAPI packet_processor(LPVOID arg)
+                     UINT16 dp = ntohs(udp_header->DstPort);
+ 
+                     // relay -> app: the header the relay kept names the real sender
+-                    if (sp == LOCAL_UDP_RELAY_PORT)
++                    if (sp == g_local_udp_relay_port)
+                     {
+                         if (!udp_hdr_strip(packet, &packet_len, NULL, ipv6_header, udp_header)) continue;
+                         // ::1 loopback: keep OUTBOUND so the loopback adapter echo
+@@ -215,7 +218,7 @@ DWORD WINAPI packet_processor(LPVOID arg)
+                     if (udp_flow_validate(sp, TRUE, 0, (const UINT8*)ipv6_header->DstAddr, dp))
+                     {
+                         if (!udp_hdr_insert(packet, &packet_len, NULL, ipv6_header, udp_header)) continue;
+-                        udp_header->DstPort = htons(LOCAL_UDP_RELAY_PORT);
++                        udp_header->DstPort = htons(g_local_udp_relay_port);
+                         static const UINT8 _lb6u2[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1};
+                         BOOL both_lb=(memcmp(ipv6_header->SrcAddr,_lb6u2,16)==0&&memcmp(ipv6_header->DstAddr,_lb6u2,16)==0);
+                         if (!both_lb)
+@@ -305,7 +308,7 @@ DWORD WINAPI packet_processor(LPVOID arg)
+                         }
+                         add_connection_v6(sp, TRUE, (const UINT8*)ipv6_header->SrcAddr, (const UINT8*)ipv6_header->DstAddr, dp, pcid6u, pid6u, g_tl_rule_id);
+                         if (!udp_hdr_insert(packet, &packet_len, NULL, ipv6_header, udp_header)) continue;
+-                        udp_header->DstPort = htons(LOCAL_UDP_RELAY_PORT);
++                        udp_header->DstPort = htons(g_local_udp_relay_port);
+                         static const UINT8 _lb6up[16]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1};
+                         BOOL both_lb=(memcmp(ipv6_header->SrcAddr,_lb6up,16)==0&&memcmp(ipv6_header->DstAddr,_lb6up,16)==0);
+                         if (both_lb)
+@@ -333,7 +336,7 @@ DWORD WINAPI packet_processor(LPVOID arg)
+                 }
+                 else
+                 {
+-                    if (udp_header->DstPort != htons(LOCAL_UDP_RELAY_PORT))
++                    if (udp_header->DstPort != htons(g_local_udp_relay_port))
+                     {
+                         // Snoop IPv6 DNS responses (AAAA records) for the domain cache.
+                         if (ntohs(udp_header->SrcPort) == 53)
+@@ -555,7 +558,7 @@ DWORD WINAPI packet_processor(LPVOID arg)
+         {
+             if (addr.Outbound)
+             {
+-                if (udp_header->SrcPort == htons(LOCAL_UDP_RELAY_PORT))
++                if (udp_header->SrcPort == htons(g_local_udp_relay_port))
+                 {
+                     // relay -> app: the header the relay kept names the real sender
+                     if (udp_hdr_strip(packet, &packet_len, ip_header, NULL, udp_header))
+@@ -582,7 +585,7 @@ DWORD WINAPI packet_processor(LPVOID arg)
+                 else if (udp_flow_validate(ntohs(udp_header->SrcPort), FALSE, ip_header->DstAddr, NULL, ntohs(udp_header->DstPort)))
+                 {
+                     if (!udp_hdr_insert(packet, &packet_len, ip_header, NULL, udp_header)) continue;
+-                    udp_header->DstPort = htons(LOCAL_UDP_RELAY_PORT);
++                    udp_header->DstPort = htons(g_local_udp_relay_port);
+ 
+                     BYTE src_first_octet = (ntohl(ip_header->SrcAddr) >> 24) & 0xFF;
+                     BOOL src_is_loopback = (src_first_octet == 127);
+@@ -698,7 +701,7 @@ DWORD WINAPI packet_processor(LPVOID arg)
+                         if (!udp_hdr_insert(packet, &packet_len, ip_header, NULL, udp_header)) continue;
+ 
+                         // redirect to UDP relay server at 127.0.0.1:34011
+-                        udp_header->DstPort = htons(LOCAL_UDP_RELAY_PORT);
++                        udp_header->DstPort = htons(g_local_udp_relay_port);
+ 
+                         // check if source is localhost
+                         BYTE src_first_octet = (ntohl(ip_header->SrcAddr) >> 24) & 0xFF;
+@@ -730,7 +733,7 @@ DWORD WINAPI packet_processor(LPVOID arg)
+             }
+             else
+             {
+-                if (udp_header->DstPort != htons(LOCAL_UDP_RELAY_PORT))
++                if (udp_header->DstPort != htons(g_local_udp_relay_port))
+                 {
+                     // Snoop DNS responses to build the IP→hostname cache used by
+                     // socks5_connect_domain() so that SOCKS5 proxies receive the
+@@ -1187,10 +1190,19 @@ static DWORD WINAPI fw_ensure_thread(LPVOID arg)
+     return 0;
+ }
+ 
++PROXYBRIDGE_API BOOL ProxyBridge_SetRelayPorts(UINT16 tcp_port, UINT16 udp_port)
++{
++    if (running || tcp_port < 1024 || udp_port < 1024 || tcp_port == udp_port)
++        return FALSE;
++    g_local_relay_port = tcp_port;
++    g_local_udp_relay_port = udp_port;
++    return TRUE;
++}
++
+ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+ {
+     char filter[FILTER_BUFFER_SIZE];
+-    INT16 priority = 123;
++    INT16 priority = 124;
+ 
+     if (running)
+         return FALSE;
+@@ -1204,6 +1216,8 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+     if (g_has_domain_rules)
+         flush_dns_resolver_cache();
+ 
++    InterlockedExchange(&g_tcp_relay_state, 0);
++    InterlockedExchange(&g_udp_relay_state, 0);
+     running = TRUE;
+ 
+     relay_pool_start();   // optional: connections fall back to blocking relay threads without it
+@@ -1244,7 +1258,35 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+         }
+     }
+ 
+-    Sleep(500);
++    // Wait up to 2 s for local TCP/UDP relay listeners to bind cleanly before opening WinDivert.
++    for (int wait_i = 0; wait_i < 100; wait_i++)
++    {
++        LONG tcp_state = InterlockedCompareExchange(&g_tcp_relay_state, 0, 0);
++        LONG udp_state = udp_relay_thread ? InterlockedCompareExchange(&g_udp_relay_state, 0, 0) : 1;
++        if (tcp_state != 0 && udp_state != 0)
++            break;
++        Sleep(20);
++    }
++
++    if (InterlockedCompareExchange(&g_tcp_relay_state, 0, 0) <= 0 ||
++        (udp_relay_thread && InterlockedCompareExchange(&g_udp_relay_state, 0, 0) <= 0))
++    {
++        log_message("Relay listener failed to bind on TCP:%u / UDP:%u", g_local_relay_port, g_local_udp_relay_port);
++        running = FALSE;
++        if (udp_relay_thread)
++        {
++            WaitForSingleObject(udp_relay_thread, 3000);
++            CloseHandle(udp_relay_thread);
++            udp_relay_thread = NULL;
++        }
++        WaitForSingleObject(cleanup_thread, 3000);
++        CloseHandle(cleanup_thread);
++        cleanup_thread = NULL;
++        WaitForSingleObject(proxy_thread, 3000);
++        CloseHandle(proxy_thread);
++        proxy_thread = NULL;
++        return FALSE;
++    }
+ 
+     // "not impostor" ensures WinDivert never re-captures packets it already injected.
+     // Without this, each WinDivertSend re-enters the capture queue, creating
+@@ -1264,8 +1306,8 @@ PROXYBRIDGE_API BOOL ProxyBridge_Start(void)
+         "(ipv6 and tcp and (outbound or loopback or (tcp.DstPort == %d or tcp.SrcPort == %d))) or "
+         "(ipv6 and udp and (outbound or loopback or (udp.DstPort == %d or udp.SrcPort == %d)) and "
+             "udp.SrcPort != 546 and udp.DstPort != 546 and udp.SrcPort != 547 and udp.DstPort != 547))",
+-        g_local_relay_port, g_local_relay_port, LOCAL_UDP_RELAY_PORT, LOCAL_UDP_RELAY_PORT,
+-        g_local_relay_port, g_local_relay_port, LOCAL_UDP_RELAY_PORT, LOCAL_UDP_RELAY_PORT);
++        g_local_relay_port, g_local_relay_port, g_local_udp_relay_port, g_local_udp_relay_port,
++        g_local_relay_port, g_local_relay_port, g_local_udp_relay_port, g_local_udp_relay_port);
+ 
+     // Note: Added 'loopback' to filter to capture localhost (127.x.x.x) traffic
+     // This enables proxying local connections for MITM scenarios
+diff --git a/Windows/src/ProxyBridge.h b/Windows/src/ProxyBridge.h
+index 034f75b..1ae9ea9 100644
+--- a/Windows/src/ProxyBridge.h
++++ b/Windows/src/ProxyBridge.h
+@@ -92,6 +92,7 @@ PROXYBRIDGE_API void ProxyBridge_SetLogCallback(LogCallback callback);
+ PROXYBRIDGE_API void ProxyBridge_SetConnectionCallback(ConnectionCallback callback);
+ PROXYBRIDGE_API void ProxyBridge_SetTrafficLoggingEnabled(BOOL enable);
+ PROXYBRIDGE_API void ProxyBridge_ClearConnectionLogs(void);  // Clear connection history from memory
++PROXYBRIDGE_API BOOL ProxyBridge_SetRelayPorts(UINT16 tcp_port, UINT16 udp_port); // Must be called while stopped; sets local TCP/UDP WinDivert relay ports
+ PROXYBRIDGE_API BOOL ProxyBridge_Start(void);
+ PROXYBRIDGE_API BOOL ProxyBridge_Stop(void);
+ #ifdef __cplusplus
+diff --git a/Windows/src/pb_internal.h b/Windows/src/pb_internal.h
+index 472ad2f..eada734 100644
+--- a/Windows/src/pb_internal.h
++++ b/Windows/src/pb_internal.h
+@@ -211,6 +211,9 @@ extern SRWLOCK             g_dns_cache_lock;
+ extern volatile LONG port_decided_bitmap[2048];  // 8 KB
+ extern volatile LONG port_direct_bitmap[2048];  // 8 KB
+ extern UINT16 g_local_relay_port;
++extern UINT16 g_local_udp_relay_port;
++extern volatile LONG g_tcp_relay_state;
++extern volatile LONG g_udp_relay_state;
+ // Set by match_rule*_inner on the calling thread: the "localhost via proxy" flag of the rule that
+ // produced the last verdict (FALSE when nothing matched). Read right after check_process_rule*().
+ extern __declspec(thread) BOOL g_tl_rule_localhost;
+diff --git a/Windows/src/pb_relay.c b/Windows/src/pb_relay.c
+index 063b273..828d841 100644
+--- a/Windows/src/pb_relay.c
++++ b/Windows/src/pb_relay.c
+@@ -29,6 +29,7 @@ DWORD WINAPI local_proxy_server(LPVOID arg)
+     if (WSAStartup(MAKEWORD(2, 2), &wsa_data) != 0)
+     {
+         log_message("WSAStartup failed (%lu)", GetLastError());
++        InterlockedExchange(&g_tcp_relay_state, -1);
+         return 1;
+     }
+ 
+@@ -36,6 +37,7 @@ DWORD WINAPI local_proxy_server(LPVOID arg)
+     if (listen_sock == INVALID_SOCKET)
+     {
+         log_message("Socket creation failed (%d)", WSAGetLastError());
++        InterlockedExchange(&g_tcp_relay_state, -1);
+         WSACleanup();
+         return 1;
+     }
+@@ -54,6 +56,7 @@ DWORD WINAPI local_proxy_server(LPVOID arg)
+     if (bind(listen_sock, (struct sockaddr *)&addr, sizeof(addr)) == SOCKET_ERROR)
+     {
+         log_message("Bind failed (%d)", WSAGetLastError());
++        InterlockedExchange(&g_tcp_relay_state, -1);
+         closesocket(listen_sock);
+         WSACleanup();
+         return 1;
+@@ -62,6 +65,7 @@ DWORD WINAPI local_proxy_server(LPVOID arg)
+     if (listen(listen_sock, SOMAXCONN) == SOCKET_ERROR)
+     {
+         log_message("Listen failed (%d)", WSAGetLastError());
++        InterlockedExchange(&g_tcp_relay_state, -1);
+         closesocket(listen_sock);
+         WSACleanup();
+         return 1;
+@@ -93,6 +97,7 @@ DWORD WINAPI local_proxy_server(LPVOID arg)
+         }
+     }
+ 
++    InterlockedExchange(&g_tcp_relay_state, 1);
+     log_message("Local proxy listening on port %d", g_local_relay_port);
+ 
+     while (running)
+diff --git a/Windows/src/pb_udp.c b/Windows/src/pb_udp.c
+index 1ab99a6..0e3e2b9 100644
+--- a/Windows/src/pb_udp.c
++++ b/Windows/src/pb_udp.c
+@@ -391,8 +391,8 @@ static SOCKET relay_socket(int family)
+     ioctlsocket(s, FIONBIO, &nb);
+     // any address: WinDivert swaps the addresses of redirected datagrams, so they arrive at the machine's real address
+     struct sockaddr_in a4 = {0}; struct sockaddr_in6 a6 = {0};
+-    a4.sin_family = AF_INET; a4.sin_port = htons(LOCAL_UDP_RELAY_PORT);
+-    a6.sin6_family = AF_INET6; a6.sin6_port = htons(LOCAL_UDP_RELAY_PORT);
++    a4.sin_family = AF_INET; a4.sin_port = htons(g_local_udp_relay_port);
++    a6.sin6_family = AF_INET6; a6.sin6_port = htons(g_local_udp_relay_port);
+     if (bind(s, family == AF_INET ? (struct sockaddr *)&a4 : (struct sockaddr *)&a6,
+              family == AF_INET ? sizeof(a4) : sizeof(a6)) == SOCKET_ERROR)
+     {
+@@ -407,16 +407,17 @@ DWORD WINAPI udp_relay_server(LPVOID arg)
+     (void)arg;
+     static UINT8 buf[MAXBUF];
+     WSADATA wsa;
+-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 1;
++    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) { InterlockedExchange(&g_udp_relay_state, -1); return 1; }
+     udp_relay_socket = relay_socket(AF_INET);
+-    if (udp_relay_socket == INVALID_SOCKET) { WSACleanup(); return 1; }
++    if (udp_relay_socket == INVALID_SOCKET) { InterlockedExchange(&g_udp_relay_state, -1); WSACleanup(); return 1; }
+     udp_relay_socket6 = relay_socket(AF_INET6);
++    InterlockedExchange(&g_udp_relay_state, 1);
+ 
+     InitializeCriticalSection(&g_up_cs);
+     g_up_wake = CreateEventW(NULL, FALSE, TRUE, NULL);
+     for (int i = 0; i < MAX_PROXY_CONFIGS; i++) { g_up[i].id = 0; g_up[i].shared.udp = g_up[i].shared.ctrl = g_up[i].spare.udp = g_up[i].spare.ctrl = INVALID_SOCKET; }
+     HANDLE worker = CreateThread(NULL, 0, assoc_worker, NULL, 0, NULL);
+-    log_message("UDP relay listening on port %d", LOCAL_UDP_RELAY_PORT);
++    log_message("UDP relay listening on port %d", g_local_udp_relay_port);
+ 
+     // Datagrams that arrive before the first associations exist wait in the socket buffer instead of being dropped:
+     // give the worker up to 2 s to connect every proxy a UDP rule uses (one that already failed is not waited for).

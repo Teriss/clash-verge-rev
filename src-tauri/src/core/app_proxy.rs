@@ -30,6 +30,8 @@ pub struct AppProxyStatusView {
     pub active_endpoints: u32,
     pub active_rules: u32,
     pub mixed_port: u16,
+    pub relay_tcp_port: u16,
+    pub relay_udp_port: u16,
     pub bindings: Vec<AppProxyNodeBinding>,
     pub last_error: Option<String>,
 }
@@ -170,6 +172,8 @@ async fn build_sync_request(settings: &AppProxySettings) -> AppProxySyncRequest 
         enabled: settings.enabled,
         endpoints,
         rules,
+        relay_tcp_port: settings.relay_tcp_port,
+        relay_udp_port: settings.relay_udp_port,
     }
 }
 
@@ -178,6 +182,8 @@ async fn status_view_from(raw: Option<AppProxyStatus>, last_error: Option<String
     let service_supports = service_running && active_service_supports_app_proxy();
     let mixed_port = MixedPort::effective().await;
     let bindings = crate::enhance::app_proxy::current_bindings();
+
+    let settings = Config::verge().await.latest_arc().app_proxy.clone().unwrap_or_default();
 
     match raw {
         Some(status) => AppProxyStatusView {
@@ -190,6 +196,8 @@ async fn status_view_from(raw: Option<AppProxyStatus>, last_error: Option<String
             active_endpoints: u32::try_from(status.active_endpoints).unwrap_or(u32::MAX),
             active_rules: u32::try_from(status.active_rules).unwrap_or(u32::MAX),
             mixed_port,
+            relay_tcp_port: status.relay_tcp_port,
+            relay_udp_port: status.relay_udp_port,
             bindings,
             last_error: last_error.or(status.last_error),
         },
@@ -203,6 +211,8 @@ async fn status_view_from(raw: Option<AppProxyStatus>, last_error: Option<String
             active_endpoints: 0,
             active_rules: 0,
             mixed_port,
+            relay_tcp_port: settings.relay_tcp_port,
+            relay_udp_port: settings.relay_udp_port,
             bindings,
             last_error,
         },

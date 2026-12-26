@@ -82,6 +82,8 @@ import { showNotice } from '@/services/notice-service'
 import parseTraffic from '@/utils/parse-traffic'
 
 const DEFAULT_BASE_PORT = 17890
+const DEFAULT_RELAY_TCP_PORT = 34020
+const DEFAULT_RELAY_UDP_PORT = 34021
 
 const DEFAULT_OVERLAY_SETTINGS: AppProxyOverlaySettings = {
   enabled: false,
@@ -148,6 +150,8 @@ const normalizeSettings = (
 ): AppProxySettings => ({
   enabled: raw?.enabled ?? false,
   listener_base_port: raw?.listener_base_port ?? DEFAULT_BASE_PORT,
+  relay_tcp_port: raw?.relay_tcp_port ?? DEFAULT_RELAY_TCP_PORT,
+  relay_udp_port: raw?.relay_udp_port ?? DEFAULT_RELAY_UDP_PORT,
   send_domain_to_proxy: raw?.send_domain_to_proxy ?? true,
   overlay: {
     enabled: raw?.overlay?.enabled ?? DEFAULT_OVERLAY_SETTINGS.enabled,
@@ -223,7 +227,15 @@ const AppProxyPage = () => {
   const [flows, setFlows] = useState<AppProxyFlowView[]>([])
   const [busy, setBusy] = useState(false)
   const [basePortDraft, setBasePortDraft] = useState<string | null>(null)
+  const [relayTcpPortDraft, setRelayTcpPortDraft] = useState<string | null>(
+    null,
+  )
+  const [relayUdpPortDraft, setRelayUdpPortDraft] = useState<string | null>(
+    null,
+  )
   const basePortInput = basePortDraft ?? String(settings.listener_base_port)
+  const relayTcpPortInput = relayTcpPortDraft ?? String(settings.relay_tcp_port)
+  const relayUdpPortInput = relayUdpPortDraft ?? String(settings.relay_udp_port)
 
   const [ruleDialogOpen, setRuleDialogOpen] = useState(false)
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
@@ -377,18 +389,50 @@ const AppProxyPage = () => {
     await saveSettings({ ...settings, rules: nextRules }, false)
   }
 
-  const handleSaveBasePort = async () => {
-    const parsed = Number.parseInt(basePortInput, 10)
-    if (Number.isNaN(parsed) || parsed < 1024 || parsed > 65000) {
+  const handleSavePorts = async () => {
+    const parsedBase = Number.parseInt(basePortInput, 10)
+    const parsedTcp = Number.parseInt(relayTcpPortInput, 10)
+    const parsedUdp = Number.parseInt(relayUdpPortInput, 10)
+
+    if (
+      Number.isNaN(parsedBase) ||
+      parsedBase < 1024 ||
+      parsedBase > 65000 ||
+      Number.isNaN(parsedTcp) ||
+      parsedTcp < 1024 ||
+      parsedTcp > 65535 ||
+      Number.isNaN(parsedUdp) ||
+      parsedUdp < 1024 ||
+      parsedUdp > 65535 ||
+      parsedTcp === parsedUdp
+    ) {
+      showNotice.error(t('app_proxy.page.feedback.invalidRelayPorts'))
       setBasePortDraft(null)
+      setRelayTcpPortDraft(null)
+      setRelayUdpPortDraft(null)
       return
     }
-    if (parsed === settings.listener_base_port) {
+
+    if (
+      parsedBase === settings.listener_base_port &&
+      parsedTcp === settings.relay_tcp_port &&
+      parsedUdp === settings.relay_udp_port
+    ) {
       setBasePortDraft(null)
+      setRelayTcpPortDraft(null)
+      setRelayUdpPortDraft(null)
       return
     }
-    await saveSettings({ ...settings, listener_base_port: parsed })
+
+    await saveSettings({
+      ...settings,
+      listener_base_port: parsedBase,
+      relay_tcp_port: parsedTcp,
+      relay_udp_port: parsedUdp,
+    })
     setBasePortDraft(null)
+    setRelayTcpPortDraft(null)
+    setRelayUdpPortDraft(null)
   }
 
   const handleSyncNow = async () => {
@@ -882,6 +926,11 @@ const AppProxyPage = () => {
                 <Chip
                   size="small"
                   variant="outlined"
+                  label={`${t('app_proxy.page.status.relayPort')}: ${status?.relay_tcp_port ?? settings.relay_tcp_port} / ${status?.relay_udp_port ?? settings.relay_udp_port}`}
+                />
+                <Chip
+                  size="small"
+                  variant="outlined"
                   label={`${t('app_proxy.page.status.activeRules')}: ${status?.active_rules ?? 0}`}
                 />
                 <Chip
@@ -919,25 +968,47 @@ const AppProxyPage = () => {
                 <Stack
                   direction="row"
                   spacing={1}
-                  sx={{ alignItems: 'center' }}
+                  useFlexGap
+                  sx={{ alignItems: 'center', flexWrap: 'wrap' }}
                 >
+                  <Tooltip title={t('app_proxy.page.status.relayPortHint')}>
+                    <TextField
+                      size="small"
+                      type="number"
+                      label={t('app_proxy.page.status.relayTcpPort')}
+                      value={relayTcpPortInput}
+                      onChange={(e) => setRelayTcpPortDraft(e.target.value)}
+                      sx={{ width: 128 }}
+                    />
+                  </Tooltip>
+                  <Tooltip title={t('app_proxy.page.status.relayPortHint')}>
+                    <TextField
+                      size="small"
+                      type="number"
+                      label={t('app_proxy.page.status.relayUdpPort')}
+                      value={relayUdpPortInput}
+                      onChange={(e) => setRelayUdpPortDraft(e.target.value)}
+                      sx={{ width: 128 }}
+                    />
+                  </Tooltip>
                   <TextField
                     size="small"
                     type="number"
                     label={t('app_proxy.page.status.basePort')}
                     value={basePortInput}
                     onChange={(e) => setBasePortDraft(e.target.value)}
-                    onBlur={() => void handleSaveBasePort()}
-                    sx={{ width: 150 }}
+                    sx={{ width: 144 }}
                   />
                   <Button
                     size="small"
-                    variant="text"
+                    variant="outlined"
                     disabled={
                       busy ||
-                      basePortInput === String(settings.listener_base_port)
+                      (basePortInput === String(settings.listener_base_port) &&
+                        relayTcpPortInput === String(settings.relay_tcp_port) &&
+                        relayUdpPortInput === String(settings.relay_udp_port))
                     }
-                    onClick={() => void handleSaveBasePort()}
+                    onClick={() => void handleSavePorts()}
                   >
                     {t('app_proxy.page.status.saveSettings')}
                   </Button>

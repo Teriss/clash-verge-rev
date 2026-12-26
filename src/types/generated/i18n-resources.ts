@@ -36,6 +36,7 @@ export interface TranslationResources {
           targetPorts: string
         }
         feedback: {
+          invalidRelayPorts: string
           nodeRequired: string
           processRequired: string
           saved: string
@@ -99,6 +100,10 @@ export interface TranslationResources {
           pinnedPorts: string
           refresh: string
           reinstallService: string
+          relayPort: string
+          relayPortHint: string
+          relayTcpPort: string
+          relayUdpPort: string
           running: string
           saveSettings: string
           sendDomain: string

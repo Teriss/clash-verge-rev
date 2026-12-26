@@ -91,6 +91,10 @@ jobs:
           git -C $pbDir remote add origin $env:PROXYBRIDGE_REPO
           git -C $pbDir fetch --depth 1 origin $env:PROXYBRIDGE_COMMIT
           git -C $pbDir checkout FETCH_HEAD
+          $pbPatch = Join-Path $env:GITHUB_WORKSPACE "src-tauri\patches\proxybridge-relay-ports.patch"
+          if (Test-Path $pbPatch) {
+            git -C $pbDir apply --ignore-whitespace $pbPatch
+          }
 
           $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vsPath = & $vsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath

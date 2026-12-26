@@ -19,11 +19,15 @@
       "syncNow": "立即同步",
       "refresh": "刷新",
       "mixedPort": "默认规则端口",
+      "relayPort": "中继端口",
       "activeRules": "生效规则",
       "pinnedPorts": "节点专用端口",
       "sendDomain": "发送域名到 Clash (DNS 嗅探)",
       "sendDomainDesc": "向 Clash 传递应用解析的域名（SOCKS5h），使域名分流与 Fake-IP 生效",
       "basePort": "节点监听起始端口",
+      "relayTcpPort": "中继 TCP 端口",
+      "relayUdpPort": "中继 UDP 端口",
+      "relayPortHint": "ProxyBridge 内部重定向端口（默认 34020 / 34021，可自由修改以避免与其他软件冲突）",
       "saveSettings": "保存设置"
     },
     "actions": {
@@ -124,7 +128,8 @@
       "synced": "应用代理规则已同步到系统服务",
       "serviceInstalled": "系统服务已安装 / 更新，正在重新同步",
       "processRequired": "请输入进程名称（例如 app.exe）",
-      "nodeRequired": "指定节点模式下请选择目标节点或策略组"
+      "nodeRequired": "指定节点模式下请选择目标节点或策略组",
+      "invalidRelayPorts": "中继 TCP / UDP 端口须在 1024-65535 之间且不能相同"
     }
   }
 }

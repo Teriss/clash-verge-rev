@@ -366,6 +366,10 @@ export type AppProxySettings_Deserialize = {
   enabled?: boolean
   /**  Starting local loopback port for dedicated per-node Mihomo listeners. */
   listener_base_port?: number
+  /**  Local TCP relay port used internally by ProxyBridge WinDivert redirection. */
+  relay_tcp_port?: number
+  /**  Local UDP relay port used internally by ProxyBridge WinDivert redirection. */
+  relay_udp_port?: number
   /**  Forward DNS-snooped hostnames to Clash (SOCKS5h) so Clash domain rules & Fake-IP apply. */
   send_domain_to_proxy?: boolean
   overlay?: AppProxyOverlaySettings_Deserialize
@@ -376,6 +380,10 @@ export type AppProxySettings_Serialize = {
   enabled: boolean
   /**  Starting local loopback port for dedicated per-node Mihomo listeners. */
   listener_base_port: number
+  /**  Local TCP relay port used internally by ProxyBridge WinDivert redirection. */
+  relay_tcp_port: number
+  /**  Local UDP relay port used internally by ProxyBridge WinDivert redirection. */
+  relay_udp_port: number
   /**  Forward DNS-snooped hostnames to Clash (SOCKS5h) so Clash domain rules & Fake-IP apply. */
   send_domain_to_proxy: boolean
   overlay: AppProxyOverlaySettings_Serialize
@@ -396,6 +404,8 @@ export type AppProxyStatusView_Deserialize = {
   active_endpoints: number
   active_rules: number
   mixed_port: number
+  relay_tcp_port: number
+  relay_udp_port: number
   bindings: AppProxyNodeBinding[]
   last_error?: string | null
 }
@@ -410,6 +420,8 @@ export type AppProxyStatusView_Serialize = {
   active_endpoints: number
   active_rules: number
   mixed_port: number
+  relay_tcp_port: number
+  relay_udp_port: number
   bindings: AppProxyNodeBinding[]
   last_error: string | null
 }

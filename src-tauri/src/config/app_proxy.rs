@@ -2,10 +2,20 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const DEFAULT_LISTENER_BASE_PORT: u16 = 17_890;
+pub(crate) const DEFAULT_RELAY_TCP_PORT: u16 = 34_020;
+pub(crate) const DEFAULT_RELAY_UDP_PORT: u16 = 34_021;
 pub(crate) const MAX_NODE_LISTENERS: usize = 31;
 
 const fn default_listener_base_port() -> u16 {
     DEFAULT_LISTENER_BASE_PORT
+}
+
+const fn default_relay_tcp_port() -> u16 {
+    DEFAULT_RELAY_TCP_PORT
+}
+
+const fn default_relay_udp_port() -> u16 {
+    DEFAULT_RELAY_UDP_PORT
 }
 
 const fn default_true() -> bool {
@@ -148,6 +158,12 @@ pub struct AppProxySettings {
     /// Starting local loopback port for dedicated per-node Mihomo listeners.
     #[serde(default = "default_listener_base_port")]
     pub listener_base_port: u16,
+    /// Local TCP relay port used internally by ProxyBridge WinDivert redirection.
+    #[serde(default = "default_relay_tcp_port")]
+    pub relay_tcp_port: u16,
+    /// Local UDP relay port used internally by ProxyBridge WinDivert redirection.
+    #[serde(default = "default_relay_udp_port")]
+    pub relay_udp_port: u16,
     /// Forward DNS-snooped hostnames to Clash (SOCKS5h) so Clash domain rules & Fake-IP apply.
     #[serde(default = "default_true")]
     pub send_domain_to_proxy: bool,
@@ -162,6 +178,8 @@ impl Default for AppProxySettings {
         Self {
             enabled: false,
             listener_base_port: DEFAULT_LISTENER_BASE_PORT,
+            relay_tcp_port: DEFAULT_RELAY_TCP_PORT,
+            relay_udp_port: DEFAULT_RELAY_UDP_PORT,
             send_domain_to_proxy: true,
             overlay: AppProxyOverlaySettings::default(),
             rules: Vec::new(),
@@ -182,6 +200,14 @@ impl AppProxySettings {
         ensure!(
             self.listener_base_port >= 1024,
             "App Proxy listener base port must be >= 1024"
+        );
+        ensure!(
+            self.relay_tcp_port >= 1024 && self.relay_udp_port >= 1024,
+            "App Proxy relay TCP/UDP ports must be >= 1024"
+        );
+        ensure!(
+            self.relay_tcp_port != self.relay_udp_port,
+            "App Proxy relay TCP and UDP ports must be different"
         );
         let mut distinct_nodes = Vec::new();
         for rule in &self.rules {

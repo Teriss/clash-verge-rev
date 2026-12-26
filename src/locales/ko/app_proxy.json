@@ -19,11 +19,15 @@
       "syncNow": "Sync Now",
       "refresh": "Refresh",
       "mixedPort": "Default Port",
+      "relayPort": "Relay Ports",
       "activeRules": "Active Rules",
       "pinnedPorts": "Pinned Listeners",
       "sendDomain": "Send Domain to Clash (DNS Snooping)",
       "sendDomainDesc": "Forward snooped hostnames (SOCKS5h) so Clash domain rules and Fake-IP remain effective",
       "basePort": "Node Listener Base Port",
+      "relayTcpPort": "Relay TCP Port",
+      "relayUdpPort": "Relay UDP Port",
+      "relayPortHint": "Internal WinDivert relay ports (default 34020 / 34021; customize to avoid port conflicts)",
       "saveSettings": "Save Settings"
     },
     "actions": {
@@ -124,7 +128,8 @@
       "synced": "App Proxy rules synced to service",
       "serviceInstalled": "Service installed / updated, re-syncing",
       "processRequired": "Please enter a process name (e.g. app.exe)",
-      "nodeRequired": "Please choose a target node or proxy group"
+      "nodeRequired": "Please choose a target node or proxy group",
+      "invalidRelayPorts": "Relay TCP and UDP ports must be between 1024-65535 and distinct"
     }
   }
 }

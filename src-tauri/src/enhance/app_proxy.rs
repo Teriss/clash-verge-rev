@@ -140,6 +140,8 @@ fn apply_and_plan(config: &mut Mapping, settings: Option<&AppProxySettings>) -> 
     }
 
     let mut used_ports = collect_used_ports(config, &listeners);
+    used_ports.insert(settings.relay_tcp_port);
+    used_ports.insert(settings.relay_udp_port);
     let static_outbounds = collect_static_outbounds(config);
     let allow_dynamic_provider_nodes = has_proxy_providers(config);
     let mut bindings = Vec::with_capacity(target_nodes.len());
@@ -223,13 +225,13 @@ listeners:
             enabled: true,
             listener_base_port: 17890,
             send_domain_to_proxy: true,
-            overlay: Default::default(),
             rules: vec![
                 make_rule("1", "app1.exe", AppProxyRuleMode::Node, Some("HK-01")),
                 make_rule("2", "app2.exe", AppProxyRuleMode::Node, Some("HK-01")),
                 make_rule("3", "app3.exe", AppProxyRuleMode::Node, Some("Streaming")),
                 make_rule("4", "app4.exe", AppProxyRuleMode::Rules, None),
             ],
+            ..Default::default()
         };
 
         let bindings = apply_and_plan(&mut config, Some(&settings))?;
@@ -268,8 +270,8 @@ proxies:
             enabled: true,
             listener_base_port: 18000,
             send_domain_to_proxy: true,
-            overlay: Default::default(),
             rules: vec![make_rule("1", "app.exe", AppProxyRuleMode::Node, Some("Removed-Node"))],
+            ..Default::default()
         };
 
         let bindings = apply_and_plan(&mut config, Some(&settings))?;
