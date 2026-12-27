@@ -283,8 +283,13 @@ impl AppProxySettings {
         nodes
     }
 
-    /// Returns true only when Mihomo's generated `verge-app-proxy-*` listener configuration would change.
+    /// Returns true only when Mihomo's generated `verge-app-proxy-*` listener or sniffer configuration would change.
     pub(crate) fn needs_clash_reload(&self, next: &Self) -> bool {
+        let prev_sniffer = self.enabled && self.send_domain_to_proxy;
+        let next_sniffer = next.enabled && next.send_domain_to_proxy;
+        if prev_sniffer != next_sniffer {
+            return true;
+        }
         let prev_nodes = self.active_pinned_nodes();
         let next_nodes = next.active_pinned_nodes();
         if prev_nodes != next_nodes {

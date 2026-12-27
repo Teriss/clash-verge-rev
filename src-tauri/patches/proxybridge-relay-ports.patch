@@ -287,10 +287,39 @@ index 034f75b..1ae9ea9 100644
  PROXYBRIDGE_API BOOL ProxyBridge_Start(void);
  PROXYBRIDGE_API BOOL ProxyBridge_Stop(void);
  #ifdef __cplusplus
+diff --git a/Windows/src/pb_dns.c b/Windows/src/pb_dns.c
+index 02d3f68..1b23fdb 100644
+--- a/Windows/src/pb_dns.c
++++ b/Windows/src/pb_dns.c
+@@ -59,6 +59,7 @@ BOOL dns_cache_lookup(UINT32 ip, char *out_domain, size_t out_size)
+         if (e->ip == ip && e->expire_tick > now)
+         {
+             strncpy_s(out_domain, out_size, e->domain, _TRUNCATE);
++            InterlockedExchange64((volatile LONG64 *)&e->expire_tick, (LONG64)(now + DNS_CACHE_TTL_MS));
+             found = TRUE;
+             break;
+         }
+@@ -121,6 +122,7 @@ BOOL dns_cache_lookup_v6(const UINT8 ip6[16], char *out_domain, size_t out_size)
+         if (memcmp(e->ip6, ip6, 16) == 0 && e->expire_tick > now)
+         {
+             strncpy_s(out_domain, out_size, e->domain, _TRUNCATE);
++            InterlockedExchange64((volatile LONG64 *)&e->expire_tick, (LONG64)(now + DNS_CACHE_TTL_MS));
+             found = TRUE;
+             break;
+         }
 diff --git a/Windows/src/pb_internal.h b/Windows/src/pb_internal.h
-index 472ad2f..eada734 100644
+index 472ad2f..e93b15c 100644
 --- a/Windows/src/pb_internal.h
 +++ b/Windows/src/pb_internal.h
+@@ -79,7 +79,7 @@ typedef struct PROCESS_RULE {
+ // proxy servers that do their own name-resolution (e.g. mihomo) see the
+ // original hostname rather than a bare IP.  (Resolves issue #138.)
+ #define DNS_CACHE_BUCKETS 1024
+-#define DNS_CACHE_TTL_MS  300000  // 5 minutes
++#define DNS_CACHE_TTL_MS  86400000ULL  // 24 hours (refreshed on hit so long-running apps never lose IP->domain mapping)
+ 
+ typedef struct DNS_CACHE_ENTRY {
+     UINT32 ip;              // network-byte-order IPv4 
 @@ -211,6 +211,9 @@ extern SRWLOCK             g_dns_cache_lock;
  extern volatile LONG port_decided_bitmap[2048];  // 8 KB
  extern volatile LONG port_direct_bitmap[2048];  // 8 KB

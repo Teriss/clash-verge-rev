@@ -315,6 +315,22 @@ pub(crate) async fn flows() -> Result<Vec<AppProxyFlowView>> {
     Ok(items.into_iter().map(AppProxyFlowView::from).collect())
 }
 
+async fn close_stale_connections_if_configured() {
+    let should_close = Config::verge().await.data_arc().auto_close_connection.unwrap_or(true);
+    if !should_close {
+        return;
+    }
+    crate::process::AsyncHandler::spawn(|| async {
+        if let Err(err) = crate::core::handle::Handle::mihomo().close_all_connections().await {
+            logging!(
+                debug,
+                Type::Core,
+                "App Proxy skipped closing stale Mihomo connections: {err}"
+            );
+        }
+    });
+}
+
 pub(crate) async fn toggle_rule_direct_mode(rule_id: &str) -> Result<AppProxyRuleMode> {
     let mut settings = Config::verge().await.latest_arc().app_proxy.clone().unwrap_or_default();
     let Some(rule) = settings.rules.iter_mut().find(|r| r.id == rule_id) else {
@@ -326,6 +342,7 @@ pub(crate) async fn toggle_rule_direct_mode(rule_id: &str) -> Result<AppProxyRul
         ..Default::default()
     };
     crate::feat::patch_verge(&patch, false).await?;
+    close_stale_connections_if_configured().await;
     crate::core::app_proxy_overlay::notify_refresh();
     Ok(next_mode)
 }
@@ -357,6 +374,7 @@ pub(crate) async fn set_rule_target(rule_id: &str, mode: AppProxyRuleMode, targe
         ..Default::default()
     };
     crate::feat::patch_verge(&patch, false).await?;
+    close_stale_connections_if_configured().await;
     crate::core::app_proxy_overlay::notify_refresh();
     Ok(())
 }

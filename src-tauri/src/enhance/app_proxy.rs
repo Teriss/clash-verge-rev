@@ -84,6 +84,49 @@ fn allocate_port(start: u16, used: &mut HashSet<u16>) -> Result<u16> {
     anyhow::bail!("No free local port available for App Proxy Mihomo listeners")
 }
 
+/// Injects a default Mihomo TLS/HTTP/QUIC sniffer when App Proxy is active and the user has not
+/// configured a custom `sniffer` block. This recovers real hostnames from TLS ClientHello SNI even
+/// when long-running apps reuse expired OS/Chromium DNS entries (including GFW-poisoned IPs) or DoH.
+fn ensure_default_sniffer(config: &mut Mapping) {
+    let has_custom_sniffer = config.get("sniffer").is_some_and(|val| !matches!(val, Value::Null));
+    if has_custom_sniffer {
+        return;
+    }
+
+    let mut http_cfg = Mapping::new();
+    http_cfg.insert(
+        "ports".into(),
+        Value::Sequence(vec![Value::from(80_u64), Value::from("8080-8880")]),
+    );
+    http_cfg.insert("override-destination".into(), true.into());
+
+    let mut tls_cfg = Mapping::new();
+    tls_cfg.insert(
+        "ports".into(),
+        Value::Sequence(vec![Value::from(443_u64), Value::from(8443_u64)]),
+    );
+
+    let mut quic_cfg = Mapping::new();
+    quic_cfg.insert(
+        "ports".into(),
+        Value::Sequence(vec![Value::from(443_u64), Value::from(8443_u64)]),
+    );
+
+    let mut sniff_map = Mapping::new();
+    sniff_map.insert("HTTP".into(), Value::Mapping(http_cfg));
+    sniff_map.insert("TLS".into(), Value::Mapping(tls_cfg));
+    sniff_map.insert("QUIC".into(), Value::Mapping(quic_cfg));
+
+    let mut sniffer = Mapping::new();
+    sniffer.insert("enable".into(), true.into());
+    sniffer.insert("force-dns-mapping".into(), true.into());
+    sniffer.insert("parse-pure-ip".into(), true.into());
+    sniffer.insert("override-destination".into(), true.into());
+    sniffer.insert("sniff".into(), Value::Mapping(sniff_map));
+
+    config.insert("sniffer".into(), Value::Mapping(sniffer));
+}
+
 pub(super) fn apply(config: &mut Mapping, settings: Option<&AppProxySettings>) -> Result<()> {
     let bindings = apply_and_plan(config, settings)?;
     set_current_bindings(bindings);
@@ -116,6 +159,10 @@ fn apply_and_plan(config: &mut Mapping, settings: Option<&AppProxySettings>) -> 
     };
 
     settings.validate()?;
+
+    if settings.send_domain_to_proxy {
+        ensure_default_sniffer(config);
+    }
 
     let mut target_nodes: Vec<String> = Vec::new();
     for rule in &settings.rules {
@@ -283,6 +330,25 @@ proxies:
         assert!(listeners[0].get("proxy").is_none());
         assert_eq!(bindings.len(), 1);
         assert!(bindings[0].fallback_to_rules);
+        Ok(())
+    }
+
+    #[test]
+    fn enables_default_sniffer_for_app_proxy_without_overwriting_custom_config() -> Result<()> {
+        let mut config: Mapping = serde_yaml_ng::from_str("mixed-port: 7890\n")?;
+        let settings = AppProxySettings {
+            enabled: true,
+            send_domain_to_proxy: true,
+            ..Default::default()
+        };
+        apply_and_plan(&mut config, Some(&settings))?;
+        assert_eq!(config["sniffer"]["enable"], true);
+        assert_eq!(config["sniffer"]["parse-pure-ip"], true);
+        assert_eq!(config["sniffer"]["override-destination"], true);
+
+        let mut custom: Mapping = serde_yaml_ng::from_str("sniffer:\n  enable: false\n")?;
+        apply_and_plan(&mut custom, Some(&settings))?;
+        assert_eq!(custom["sniffer"]["enable"], false);
         Ok(())
     }
 }
